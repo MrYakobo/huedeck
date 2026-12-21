@@ -1,15 +1,46 @@
 # HueDeck
 
-Lokal styrning av Philips Hue som webbapp. Inga konton, inget moln: HueDeck pratar direkt med Hue-bryggan i ditt nätverk.
+**Ljuset hemma, ett tryck bort.**
 
-Allt ligger i en fil, `hue.js`, utan beroenden. Den startar en liten server med en webbapp gjord för telefonen:
+HueDeck är en snabb webbapp för Philips Hue som körs på din egen dator eller Raspberry Pi. Den pratar direkt med Hue-bryggan i ditt nätverk, så det behövs inga konton och inget moln. Allt ligger i en fil utan beroenden.
 
-- **Kort** överst. Varje kort kör en scen från bryggan, tänder ett rum i en vald färg och ljusstyrka eller släcker. Tryck för att köra.
-- **Håll inne ett kort** för en meny: lägg till som genväg, redigera, ordna om eller ta bort.
-- **Ordna om** som på iPhones hemskärm: håll inne och dra. Tryck på Klar när du är färdig.
-- **Rum** längst ner som fadrar som scrollar i sidled. Dra uppåt och nedåt för ljusstyrka, tryck för att tända eller släcka. Tryck på rummets namn för scener och enskilda lampor.
+<p align="center">
+  <img src="docs/hem.png" width="260" alt="Startsidan med kort för scener och fadrar för varje rum">
+  &nbsp;
+  <img src="docs/meny.png" width="260" alt="Menyn som visas när man håller inne ett kort">
+  &nbsp;
+  <img src="docs/ordna-om.png" width="260" alt="Ordna om-läget där korten vickar och kan dras till en ny plats">
+</p>
 
-Lägg gärna sidan på hemskärmen i Safari (Dela > Lägg till på hemskärmen), så öppnas den som en egen app.
+### Scener du når direkt
+
+Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och ljuset ändras. Varje kort kan köra en scen från bryggan, tända ett rum i en vald färg och ljusstyrka, eller släcka.
+
+### Ordna som på hemskärmen
+
+Håll inne ett kort för en meny där du kan redigera det, ta bort det eller göra det till en genväg. Håll inne och dra så börjar korten vicka, precis som apparna på iPhone, och du flyttar dem dit du vill.
+
+### Alla rum längst ner
+
+Varje rum har en fader. Dra uppåt och nedåt för ljusstyrkan, tryck för att tända eller släcka, och scrolla i sidled när du har många rum. Tryck på rummets namn för dess scener och lampor.
+
+<p align="center">
+  <img src="docs/redigera.png" width="260" alt="Redigera ett kort med namn, rum, ljusstyrka och färg">
+  &nbsp;
+  <img src="docs/rum.png" width="260" alt="Ett rum med scener och enskilda lampor">
+  &nbsp;
+  <img src="docs/genvag.png" width="260" alt="Lägg till ett kort som genväg på iPhone">
+</p>
+
+### Från låsskärmen, utan att öppna appen
+
+Gör vilket kort som helst till en genväg på iPhone. Lägg den i Kontrollcenter, på låsskärmen, eller knacka två gånger på telefonens baksida för att släcka i barnrummet utan att ens titta.
+
+### Känns som en app
+
+Lägg sidan på hemskärmen i Safari (Dela > Lägg till på hemskärmen), så öppnas den i helskärm som en egen app.
+
+*Skärmbilderna är tagna mot en testbrygga med exempeldata.*
 
 ## Krav
 
