@@ -1190,18 +1190,18 @@
   function renderSceneView() {
     const d = S.draft;
     if (!d) return;
-    const tiles = S.own.map(sc => {
+    const pills = S.own.map(sc => {
       const colors = ownColors(sc);
-      const stripes = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
-      return `<button role="radio" class="st big" data-own="${esc(sc.id)}" aria-checked="${sc.id === d.id}"><span class="sp">${stripes}</span><span class="n">${esc(sc.name)}</span></button>`;
+      const dots = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
+      return `<button role="radio" class="spill" data-own="${esc(sc.id)}" aria-checked="${sc.id === d.id}"><span class="sw4">${dots}</span>${esc(sc.name)}</button>`;
     }).join('');
     const roomOf = lampRooms();
     const chips = lampOrder().map((lid, i) => lampChip(lid, i + 1, roomOf[lid])).join('');
 
     sceneView.innerHTML = `
       <div class="strip scenes" role="radiogroup" aria-label="Dina scener">
-        <button class="st big add" data-new aria-checked="${!d.id}">${icon('plus', '')}<span class="n">Ny scen</span></button>
-        ${tiles}
+        <button role="radio" class="spill add" data-new aria-checked="${!d.id}">${icon('plus', '')}Ny scen</button>
+        ${pills}
       </div>
       <div class="scrow">
         <input id="scName" value="${esc(d.name)}" maxlength="32" placeholder="Namnge scenen" autocomplete="off" aria-label="Scenens namn">
@@ -1270,8 +1270,7 @@
     return `
       <button role="radio" class="lchip${st.on ? '' : ' off'}${gone ? ' gone' : ''}" data-sel="${esc(lid)}" aria-checked="${lid === S.selLamp}">
         <span class="cdot" style="--c:${c};color:${readable(c)}">${num}</span>
-        <span class="ln">${esc(l.name)}</span>
-        <span class="lroom">${gone ? 'Nås ej' : esc(room || '')}</span>
+        <span class="lt"><span class="ln">${esc(l.name)}</span><span class="lroom">${gone ? 'Nås ej' : esc(room || '')}</span></span>
       </button>`;
   }
 
