@@ -14,13 +14,17 @@ HueDeck är en snabb webbapp för Philips Hue som körs på din egen dator eller
 
 ### Scener du når direkt
 
-Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och ljuset ändras. Varje kort kan köra en scen från bryggan, tända ett rum i en vald färg och ljusstyrka, eller släcka. Scenkorten visar scenens färger, och kortet du senast tryckte på lyser så länge ljuset är som kortet ställde in det.
+Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och ljuset ändras. Ett kort är en scen eller släck, för ett rum, en zon eller hela hemmet. Scenkorten visar scenens färger, och kortet du senast tryckte på lyser så länge ljuset är som kortet ställde in det.
 
 Gillar du hur det lyser just nu? Öppna rummet och spara läget som en ny scen på bryggan, direkt som ett kort.
 
 ### Ordna som på hemskärmen
 
-Håll inne ett kort för en meny där du kan redigera det, ta bort det eller göra det till en genväg. Håll inne och dra så börjar korten vicka, precis som apparna på iPhone, och du flyttar dem dit du vill. Varje kort får en ikon efter namnet, till exempel en måne för Sova, eller så väljer du en själv.
+Håll inne ett kort för en meny där du kan redigera det, ta bort det eller göra det till en genväg. Håll inne och dra så börjar korten vicka, precis som apparna på iPhone, och du flyttar dem dit du vill. Kortet får rummets ikon.
+
+### Scener som inte är låsta till ett rum
+
+Välj rum och scen var för sig, så funkar Varm blomning lika bra i köket som i vardagsrummet. HueDeck har femton färdiga scener, och alla scener på bryggan finns med under Dina scener. Om rummet har en egen scen med samma namn på bryggan körs den exakt som den sparades. Annars fördelas scenens färger över rummets lampor. Ljusstyrkan kan du låta scenen bestämma, eller låsa till till exempel 5 %.
 
 ### Alla rum längst ner
 
@@ -52,6 +56,7 @@ Lägg sidan på hemskärmen i Safari (Dela > Lägg till på hemskärmen), så ö
 | --- | --- |
 | `hue.js` | Servern: pratar med bryggan, sparar kort och serverar webbappen |
 | `public/index.html`, `public/style.css`, `public/app.js` | Webbappen |
+| `scenes.js` | De färdiga scenerna, färger och hur en scen körs i ett rum |
 | `public/icons.js` | Ikonerna, från [Lucide](https://lucide.dev) (ISC-licens) |
 | `deploy/` | Installation och automatisk uppdatering på en Raspberry Pi |
 | `demo/fake-bridge.js` | Låtsasbryggan för demoläget |
@@ -154,10 +159,11 @@ Webbsidan använder de här endpointsen, som också går att anropa direkt:
 | `POST` | `/api/pair` | Kopplar bryggan (tryck på knappen först) |
 | `GET` | `/api/state` | Rum, lampor, scener, kort, aktiva kort och färger |
 | `POST` | `/api/scenes` | Sparar rummets nuvarande ljus som en ny scen, `{"group":"1","name":"Min kväll"}` |
+| `GET` | `/api/library` | Alla scener att välja bland: de färdiga och bryggans |
 | `PUT` | `/api/cards` | Sparar alla kort i ordning, `{"cards":[...]}` |
 | `PUT` | `/api/rooms` | Sparar rummens ordning, `{"order":["1","3"]}` |
 | `POST` | `/api/cards/:id/run` | Kör ett sparat kort |
-| `POST` | `/api/run` | Testkör ett kort som inte är sparat, `{"card":{...}}` |
+| `POST` | `/api/run` | Testkör ett kort som inte är sparat, `{"card":{"kind":"scene","group":"1","scene":"p:blomning"}}` |
 | `PUT` | `/api/groups/:id` | Ändrar ett rum, till exempel `{"on":true,"bri":150}` eller `{"scene":"<id>"}` |
 | `PUT` | `/api/lights/:id` | Ändrar en lampa |
 

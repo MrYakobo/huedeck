@@ -73,7 +73,8 @@ module.exports = function createFakeBridge() {
     if (body.scene) return;
     if ('on' in body) s.on = body.on;
     if (body.bri !== undefined) { s.bri = body.bri; s.on = body.on !== false; }
-    if (body.ct !== undefined) { s.ct = body.ct; s.colormode = 'ct'; delete s.xy; }
+    if (body.ct !== undefined && body.xy === undefined) { s.ct = body.ct; s.colormode = 'ct'; delete s.xy; }
+    if (body.xy !== undefined) { s.xy = body.xy; s.colormode = 'xy'; }
     if (body.hue !== undefined) { s.hue = body.hue; s.sat = body.sat ?? s.sat ?? 254; s.colormode = 'hs'; delete s.xy; }
     if (s.on && !s.bri) s.bri = 200;
     if (s.on && !s.colormode) Object.assign(s, { colormode: 'ct', ct: 400 });

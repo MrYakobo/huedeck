@@ -1,6 +1,5 @@
 // HueDeck – webbappen. Serveras av hue.js från mappen public/.
 (() => {
-  let SW = []; // färger för kort, hämtas från servern
   const $ = s => document.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -17,7 +16,6 @@
   // ----- Ikoner (Lucide, se icons.js) -----
 
   const ICONS = window.ICONS || {};
-  const ICON_NAMES = Object.keys(ICONS).filter(n => n !== 'triangle-alert'); // varningen är ingen kortikon
   const icon = (name, cls) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.lightbulb || ''}</svg>`;
 
   // Rummets typ ("class") från bryggan väljer ikon
@@ -32,20 +30,6 @@
     const g = groups()[id];
     const hit = g && CLASS_ICON.find(([re]) => re.test(g.class || ''));
     return hit ? hit[1] : 'lightbulb';
-  }
-
-  // Kortets namn väljer ikon om ingen är vald, annars rummets ikon
-  const NAME_ICON = [
-    [/sov|natt|sömn|god natt/, 'moon'], [/klä/, 'shirt'], [/film|bio|serie/, 'clapperboard'], [/tv/, 'tv'], [/läs|bok/, 'book-open'],
-    [/middag|mat|lunch|frukost|äta/, 'utensils'], [/fest|party|disco/, 'party-popper'], [/musik/, 'music'], [/släck/, 'power'],
-    [/morgon|vakna/, 'sunrise'], [/dag|klart/, 'sun'], [/fire|eld|brasa|glöd|mys/, 'flame'], [/kaffe|fika/, 'coffee'], [/romant|kärlek/, 'heart'],
-  ];
-  function cardIcon(c) {
-    if (c.icon && ICONS[c.icon]) return c.icon;
-    if (c.kind === 'off') return 'power';
-    const n = (c.name || '').toLowerCase();
-    const hit = NAME_ICON.find(([re]) => re.test(n));
-    return hit ? hit[1] : roomIcon(c.group);
   }
 
   // ----- Hjälpare -----
@@ -136,9 +120,8 @@
   // Färger kommer från servern som #rrggbb; allt annat ignoreras
   const safeColor = c => (/^#[0-9a-f]{6}$/i.test(c) ? c : null);
 
-  // Kortets färger: scenens färger från bryggan, den valda färgen, eller grått för släck
+  // Kortets färger: scenens färger, eller inga för släck
   function cardColors(c) {
-    if (c.kind === 'color') return [(SW.find(s => s.id === c.swatch) || SW[0] || {}).css || '#ffc988'];
     if (c.kind === 'off') return [];
     const pv = (S.data && S.data.previews && S.data.previews[c.scene]) || [];
     return pv.map(safeColor).filter(Boolean);
@@ -166,9 +149,9 @@
     updateActive();
   }
   function cardSub(c) {
-    if (c.kind === 'color') return `${groupName(c.group)} · ${c.bri} %`;
     if (c.kind === 'off') return `Släck · ${groupName(c.group)}`;
-    return groupName(c.group);
+    if (!c.scene) return `${groupName(c.group)} · välj en scen`;
+    return groupName(c.group) + (c.bri ? ` · ${c.bri} %` : '');
   }
   const cardEl = id => cardsEl.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   const roomEl = id => fadersEl.querySelector(`.fz[data-g="${CSS.escape(id)}"]`);
@@ -186,7 +169,6 @@
       const s = await api('GET', '/api/status');
       S.lan = s.lan || [];
       S.port = s.port || 8080;
-      SW = s.swatches || [];
       if (!s.paired) return renderPair(s);
       $('#dock').hidden = false;
       await refresh(true);
@@ -259,7 +241,7 @@
       <div class="card${isActive(c.id) ? ' active' : ''}" data-id="${esc(c.id)}" role="button" tabindex="0" aria-label="${esc(c.name)}, ${esc(cardSub(c))}"
            style="--c:${cardColor(c)};--d:${-(i % 5) * 0.07}s">
         ${S.edit ? `<button class="del" data-del="${esc(c.id)}" aria-label="Ta bort ${esc(c.name)}"><span>−</span></button>` : ''}
-        ${icon(cardIcon(c), 'ic')}
+        ${icon(roomIcon(c.group), 'ic')}
         ${colors.length > 1 ? `<span class="pal" aria-hidden="true">${colors.map(x => `<i style="background:${x}"></i>`).join('')}</span>` : ''}
         <span class="nm">${esc(c.name)}</span>
         <span class="sub">${esc(cardSub(c))}</span>
@@ -668,97 +650,146 @@
 
   // ----- Redigera kort -----
 
+  // Ett kort är en scen eller släck. Rum och scen väljs var för sig, så samma scen går att
+  // använda i vilket rum som helst. Ikonen följer rummet.
+  const BRI_CHOICES = [[0, 'Scenens'], [1, '1 %'], [5, '5 %'], [25, '25 %'], [50, '50 %'], [100, '100 %']];
+
   function openEditor(id) {
     const c = id ? findCard(id) : null;
     const firstRoom = (rooms()[0] || ['0'])[0];
-    const draft = c ? { ...c } : { id: '', name: '', kind: 'color', group: firstRoom, scene: '', bri: 60, swatch: 'varm', icon: '' };
+    const draft = c ? { ...c, bri: c.bri || 0 } : { id: '', name: '', kind: 'scene', group: firstRoom, scene: '', bri: 0 };
     openSheet({ type: 'card', draft });
+    centerSelected();
+    loadLibrary();
   }
 
-  function groupOptions(sel) {
-    const opts = [['0', 'Hela hemmet'], ...rooms().map(([id, g]) => [id, g.name])];
-    return opts.map(([id, n]) => `<option value="${esc(id)}"${id === sel ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  async function loadLibrary() {
+    try {
+      S.library = await api('GET', '/api/library');
+      if (S.sheet && S.sheet.type === 'card') {
+        syncDraft();
+        renderSheet();
+        centerSelected();
+      }
+    } catch (e) {
+      fail(e);
+    }
   }
 
-  function sceneOptions(group, sel) {
-    const all = Object.entries((S.data && S.data.scenes) || {}).filter(([, s]) => !s.recycle);
-    const list = group === '0' ? all : all.filter(([, s]) => s.group === group);
-    if (!list.length) return '<option value="">Inga scener här</option>';
-    list.sort((a, b) => a[1].name.localeCompare(b[1].name, 'sv'));
-    return '<option value="">Välj scen</option>' + list.map(([id, s]) => {
-      const label = group === '0' ? `${groupName(s.group || '0')}: ${s.name}` : s.name;
-      return `<option value="${esc(id)}"${id === sel ? ' selected' : ''}>${esc(label)}</option>`;
-    }).join('');
+  function centerSelected() {
+    sheetEl.querySelectorAll('.strip').forEach(strip => {
+      const sel = strip.querySelector('[aria-checked=true]');
+      if (sel) strip.scrollLeft = sel.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2;
+    });
   }
 
-  function iconPicker(d) {
-    const auto = cardIcon({ ...d, icon: '' });
+  function sceneName(key) {
+    const lib = S.library;
+    const hit = lib && [...lib.presets, ...lib.bridge].find(x => x.key === key);
+    return hit ? hit.name : key ? key.slice(2) : '';
+  }
+
+  function namePlaceholder(d) {
+    if (d.kind === 'off') return d.group === '0' ? 'Släck allt' : 'Släck ' + groupName(d.group).toLowerCase();
+    return sceneName(d.scene) || 'Till exempel Sova';
+  }
+
+  function sceneTile(sc, sel) {
+    const colors = (sc.colors || []).map(safeColor).filter(Boolean);
+    const stripes = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
+    return `<button role="radio" class="st" data-scene="${esc(sc.key)}" aria-checked="${sc.key === sel}"><span class="sp">${stripes}</span><span class="n">${esc(sc.name)}</span></button>`;
+  }
+
+  function sceneStrips(d) {
+    const lib = S.library;
+    if (!lib) return '<p class="hint">Hämtar scener …</p>';
+    const mine = [...lib.bridge];
+    // Ett kort kan peka på en scen som inte visas i listan, till exempel bryggans egen Läsa
+    if (d.scene && ![...lib.presets, ...mine].some(x => x.key === d.scene)) {
+      mine.unshift({ key: d.scene, name: d.scene.slice(2), colors: (S.data.previews || {})[d.scene] || [] });
+    }
     return `
-      <div class="fl">Ikon</div>
-      <div class="ig" role="radiogroup" aria-label="Ikon">
-        <button role="radio" data-icon="" aria-checked="${!d.icon}" aria-label="Automatisk">${icon(auto, '')}<small>Auto</small></button>
-        ${ICON_NAMES.map(n => `<button role="radio" data-icon="${n}" aria-checked="${d.icon === n}" aria-label="${n}">${icon(n, '')}</button>`).join('')}
-      </div>`;
+      <div class="sl">Färdiga</div>
+      <div class="strip" role="radiogroup" aria-label="Färdiga scener">${lib.presets.map(sc => sceneTile(sc, d.scene)).join('')}</div>
+      <div class="sl">Dina scener</div>
+      ${mine.length
+        ? `<div class="strip" role="radiogroup" aria-label="Dina scener">${mine.map(sc => sceneTile(sc, d.scene)).join('')}</div>`
+        : '<p class="hint">Scener du sparar från ett rum, eller lägger till i Hue-appen, hamnar här.</p>'}`;
   }
 
   function editorHtml(d) {
-    const kinds = [['color', 'Färg'], ['scene', 'Scen'], ['off', 'Släck']];
+    const places = [['0', 'Hela hemmet'], ...rooms().map(([id, g]) => [id, g.name])];
     return `
       <h2>${d.id ? 'Redigera kort' : 'Nytt kort'}</h2>
-      <label class="fl">Namn<input id="fName" value="${esc(d.name)}" maxlength="40" placeholder="Till exempel Sova" autocomplete="off"></label>
-      <div class="seg" role="radiogroup" aria-label="Vad kortet gör">
-        ${kinds.map(([k, t]) => `<button role="radio" aria-checked="${d.kind === k}" data-kind="${k}">${t}</button>`).join('')}
+      <label class="fl">Namn<input id="fName" value="${esc(d.name)}" maxlength="40" placeholder="${esc(namePlaceholder(d))}" autocomplete="off"></label>
+      <div class="fl">Vad ska hända?</div>
+      <div class="opts two" role="radiogroup" aria-label="Vad kortet gör">
+        <button role="radio" data-kind="scene" aria-checked="${d.kind === 'scene'}">${icon('sparkles', '')}<span>Scen</span></button>
+        <button role="radio" data-kind="off" aria-checked="${d.kind === 'off'}">${icon('power', '')}<span>Släck</span></button>
       </div>
-      <label class="fl">Rum<select id="fGroup">${groupOptions(d.group)}</select></label>
-      ${d.kind === 'scene' ? `<label class="fl">Scen<select id="fScene">${sceneOptions(d.group, d.scene)}</select></label>` : ''}
-      ${d.kind === 'color' ? `
-        <label class="fl">Ljusstyrka <b id="fBriV">${d.bri} %</b><input id="fBri" type="range" min="1" max="100" value="${d.bri}"></label>
-        <div class="fl">Färg</div>
-        <div class="sw" role="radiogroup" aria-label="Färg">
-          ${SW.map(s => `<button role="radio" data-sw="${s.id}" aria-label="${esc(s.name)}" aria-checked="${d.swatch === s.id}" style="--s:${s.css}"></button>`).join('')}
+      <div class="fl">Var</div>
+      <div class="opts" role="radiogroup" aria-label="Rum">
+        ${places.map(([id, n]) => `<button role="radio" data-group="${esc(id)}" aria-checked="${id === d.group}">${icon(roomIcon(id), '')}<span>${esc(n)}</span></button>`).join('')}
+      </div>
+      ${d.kind === 'scene' ? `
+        <div class="fl">Scen</div>
+        ${sceneStrips(d)}
+        <div class="fl">Ljusstyrka</div>
+        <div class="chips" role="radiogroup" aria-label="Ljusstyrka">
+          ${BRI_CHOICES.map(([v, t]) => `<button role="radio" class="btn" data-bri="${v}" aria-checked="${(d.bri || 0) === v}">${t}</button>`).join('')}
         </div>` : ''}
-      ${iconPicker(d)}
       <div class="row">
         <button class="btn primary" data-act="save">Spara</button>
-        <button class="btn" data-act="test">Testa</button>
+        ${d.kind === 'scene' ? '<button class="btn" data-act="test">Testa</button>' : ''}
         ${d.id ? '<button class="btn danger" data-act="del">Ta bort</button>' : ''}
       </div>`;
   }
 
   function syncDraft() {
     const d = S.sheet.draft;
-    const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
-    if (v('fName') !== null) d.name = v('fName');
-    if (v('fGroup') !== null) d.group = v('fGroup');
-    if (v('fScene') !== null) d.scene = v('fScene');
-    if (v('fBri') !== null) d.bri = Number(v('fBri'));
+    const name = document.getElementById('fName');
+    if (name) d.name = name.value;
     return d;
   }
 
   function finalDraft() {
     const d = { ...syncDraft() };
     if (d.kind === 'scene' && !d.scene) throw new Error('Välj en scen först');
-    if (!d.name.trim()) {
-      const sc = d.kind === 'scene' && S.data.scenes[d.scene];
-      d.name = sc ? sc.name : d.kind === 'off' ? 'Släck ' + groupName(d.group).toLowerCase() : (SW.find(s => s.id === d.swatch) || SW[0]).name;
-    }
+    if (!d.name.trim()) d.name = namePlaceholder(d);
+    if (d.kind === 'off') { d.scene = ''; d.bri = 0; }
     return d;
+  }
+
+  // Markera ett val i en grupp utan att rita om arket, så att listorna inte hoppar
+  function pick(btn, attr) {
+    sheetEl.querySelectorAll(`[${attr}]`).forEach(b => b.setAttribute('aria-checked', String(b === btn)));
   }
 
   function editorClick(e) {
     const d = syncDraft();
     const kind = e.target.closest('[data-kind]');
-    if (kind) { d.kind = kind.dataset.kind; return renderSheet(); }
-    const sw = e.target.closest('[data-sw]');
-    if (sw) {
-      d.swatch = sw.dataset.sw;
-      sheetEl.querySelectorAll('[data-sw]').forEach(b => b.setAttribute('aria-checked', String(b === sw)));
+    if (kind) {
+      if (d.kind !== kind.dataset.kind) { d.kind = kind.dataset.kind; renderSheet(); centerSelected(); }
       return;
     }
-    const ic = e.target.closest('[data-icon]');
-    if (ic) {
-      d.icon = ic.dataset.icon;
-      sheetEl.querySelectorAll('[data-icon]').forEach(b => b.setAttribute('aria-checked', String(b === ic)));
+    const g = e.target.closest('[data-group]');
+    if (g) {
+      d.group = g.dataset.group;
+      pick(g, 'data-group');
+      $('#fName').placeholder = namePlaceholder(d);
+      return;
+    }
+    const sc = e.target.closest('[data-scene]');
+    if (sc) {
+      d.scene = sc.dataset.scene;
+      pick(sc, 'data-scene');
+      $('#fName').placeholder = namePlaceholder(d);
+      return;
+    }
+    const b = e.target.closest('[data-bri]');
+    if (b) {
+      d.bri = Number(b.dataset.bri);
+      pick(b, 'data-bri');
       return;
     }
     const act = e.target.closest('[data-act]');
@@ -770,7 +801,7 @@
         else S.cards.push({ ...card, id: Math.random().toString(36).slice(2, 10) });
         closeSheet();
         renderCards();
-        saveCards();
+        saveCards().then(() => refresh(false));
       } else if (act.dataset.act === 'test') {
         api('POST', '/api/run', { card: finalDraft() }).then(() => setTimeout(() => refresh(false), 500), fail);
       } else if (act.dataset.act === 'del') {
@@ -781,19 +812,6 @@
       fail(err);
     }
   }
-
-  sheetEl.addEventListener('change', e => {
-    if (!S.sheet || S.sheet.type !== 'card') return;
-    if (e.target.id === 'fGroup') {
-      const d = syncDraft();
-      d.scene = '';
-      renderSheet();
-    }
-  });
-
-  sheetEl.addEventListener('input', e => {
-    if (e.target.id === 'fBri') $('#fBriV').textContent = e.target.value + ' %';
-  });
 
   // ----- Genväg -----
 
@@ -902,7 +920,8 @@
         const r = await api('POST', '/api/scenes', { group: id, name });
         input.value = '';
         if (document.getElementById('newSceneCard').checked) {
-          S.cards.push({ id: Math.random().toString(36).slice(2, 10), name: r.name, kind: 'scene', group: id, scene: r.id, bri: 60, swatch: 'varm', icon: '' });
+          S.library = null;
+          S.cards.push({ id: Math.random().toString(36).slice(2, 10), name: r.name, kind: 'scene', group: id, scene: 'b:' + r.name, bri: 0 });
           renderCards();
           await saveCards();
           toast(`Scenen ${r.name} är sparad och finns som kort`);

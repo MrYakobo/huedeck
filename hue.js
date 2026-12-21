@@ -35,19 +35,6 @@ try { data = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch {}
 const saveConfig = () => { if (!DEMO) fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2)); };
 const saveData = () => fs.writeFileSync(DATA, JSON.stringify(data, null, 2));
 
-// Färger som ett kort kan ha. ct = färgtemperatur (vita lampor), hue/sat = färg.
-const SWATCHES = [
-  { id: 'varm', name: 'Varmvitt', css: '#ffc988', state: { ct: 454 } },
-  { id: 'neutral', name: 'Neutralt vitt', css: '#fff0d8', state: { ct: 320 } },
-  { id: 'kall', name: 'Kallvitt', css: '#eef3ff', state: { ct: 200 } },
-  { id: 'barnsten', name: 'Bärnsten', css: '#ff9a4d', state: { hue: 5500, sat: 230 } },
-  { id: 'glod', name: 'Glöd', css: '#ff6a3a', state: { hue: 2800, sat: 254 } },
-  { id: 'rod', name: 'Röd', css: '#ff3b30', state: { hue: 0, sat: 254 } },
-  { id: 'rosa', name: 'Rosa', css: '#ff6fa8', state: { hue: 58000, sat: 170 } },
-  { id: 'lila', name: 'Lila', css: '#a27bff', state: { hue: 50000, sat: 210 } },
-  { id: 'bla', name: 'Blå', css: '#5b86ff', state: { hue: 45500, sat: 220 } },
-];
-
 // ---------- Bryggan ----------
 
 // Bryggan har ett självsignerat certifikat, därför rejectUnauthorized: false.
@@ -95,116 +82,49 @@ const base = () => '/api/' + config.username;
 
 // ---------- Kort ----------
 
+const scenes = require('./scenes')({ bridge, base, firstError });
+
 const newId = () => Math.random().toString(36).slice(2, 10);
 const clamp = (n, lo, hi, d) => (Number.isFinite(+n) ? Math.min(hi, Math.max(lo, Math.round(+n))) : d);
 
+// Ett kort är antingen en scen eller släck, för ett rum, en zon eller hela hemmet ('0').
+// scene: "p:<id>" för en färdig scen, "b:<namn>" för en scen från bryggan.
+// bri: 0 = scenens egen ljusstyrka, annars 1–100 %.
 function cleanCard(c) {
   c = c && typeof c === 'object' ? c : {};
-  const kind = ['scene', 'color', 'off'].includes(c.kind) ? c.kind : 'color';
+  const kind = c.kind === 'off' ? 'off' : 'scene';
+  const scene = kind === 'scene' && typeof c.scene === 'string' && /^[pb]:./.test(c.scene) ? c.scene.slice(0, 80) : '';
   return {
     id: typeof c.id === 'string' && /^[a-z0-9]{1,16}$/.test(c.id) ? c.id : newId(),
     name: String(c.name || 'Kort').slice(0, 40),
     kind,
     group: /^\d{1,4}$/.test(String(c.group)) ? String(c.group) : '0',
-    scene: kind === 'scene' ? String(c.scene || '').slice(0, 64) : '',
-    bri: clamp(c.bri, 1, 100, 60),
-    swatch: SWATCHES.some(s => s.id === c.swatch) ? c.swatch : 'varm',
-    icon: typeof c.icon === 'string' && /^[a-z]{1,12}$/.test(c.icon) ? c.icon : '',
+    scene,
+    bri: kind === 'scene' ? clamp(c.bri, 0, 100, 0) : 0,
   };
 }
 
-function seedCards(groups, scenes) {
-  const list = Object.entries(scenes)
-    .filter(([, s]) => s.type === 'GroupScene' && !s.recycle && groups[s.group])
-    .sort((a, b) => groups[a[1].group].name.localeCompare(groups[b[1].group].name, 'sv') || a[1].name.localeCompare(b[1].name, 'sv'))
-    .slice(0, 5)
-    .map(([id, s]) => cleanCard({ name: s.name, kind: 'scene', group: s.group, scene: id }));
-  list.push(cleanCard({ name: 'Släck allt', kind: 'off', group: '0' }));
-  return list;
+function seedCards(groups) {
+  const rooms = Object.entries(groups).filter(([, g]) => g.type === 'Room');
+  const find = re => (rooms.find(([, g]) => re.test(g.class || '')) || rooms[0] || ['0'])[0];
+  return [
+    { name: 'Avkoppling', kind: 'scene', group: find(/living/i), scene: 'p:avkoppling' },
+    { name: 'Läsa', kind: 'scene', group: find(/living/i), scene: 'p:lasa' },
+    { name: 'Varm blomning', kind: 'scene', group: find(/living/i), scene: 'p:blomning' },
+    { name: 'Sova', kind: 'scene', group: find(/kids|nursery|bedroom/i), scene: 'p:sova' },
+    { name: 'Släck allt', kind: 'off', group: '0' },
+  ].map(cleanCard);
 }
 
 async function runCard(card) {
-  let body;
-  if (card.kind === 'off') body = { on: false };
-  else if (card.kind === 'scene') {
-    if (!card.scene) throw new Error('Kortet har ingen scen vald');
-    body = { scene: card.scene };
-  } else {
-    const sw = SWATCHES.find(s => s.id === card.swatch) || SWATCHES[0];
-    body = { on: true, bri: Math.max(1, Math.round(card.bri * 2.54)), ...sw.state, transitiontime: 4 };
+  if (card.kind === 'off') {
+    const r = await bridge('PUT', `${base()}/groups/${card.group}/action`, { on: false });
+    const err = firstError(r);
+    if (err) throw new Error(err.description);
+    return;
   }
-  const r = await bridge('PUT', `${base()}/groups/${card.group}/action`, body);
-  const err = firstError(r);
-  if (err) throw new Error(err.description);
-}
-
-// ---------- Färger ----------
-
-// Lampans läge (xy, hue/sat eller ct) som en CSS-färg, för förhandsvisning i appen.
-// Ljusstyrkan räknas inte med, så att färgen syns även för dämpade lampor.
-const toHex = rgb => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
-
-function ctHex(ct) {
-  const t = Math.min(1, Math.max(0, (ct - 153) / (500 - 153)));
-  return toHex([238 + 17 * t, 243 - 73 * t, 255 - 175 * t].map(v => v / 255));
-}
-
-function hsHex(hue, sat) {
-  const h = (hue / 65535) * 360;
-  const s = sat / 254;
-  const l = 0.62;
-  const a = s * Math.min(l, 1 - l);
-  const f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return toHex([f(0), f(8), f(4)]);
-}
-
-function xyHex([x, y]) {
-  if (!y) return '#ffc988';
-  const X = x / y;
-  const Z = (1 - x - y) / y;
-  let rgb = [
-    X * 1.656492 - 0.354851 - Z * 0.255038,
-    -X * 0.707196 + 1.655397 + Z * 0.036152,
-    X * 0.051713 - 0.121364 + Z * 1.01153,
-  ].map(c => Math.max(0, c));
-  const gamma = c => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
-  rgb = rgb.map(gamma);
-  const max = Math.max(...rgb) || 1;
-  return toHex(rgb.map(c => c / max));
-}
-
-function stateCss(st) {
-  if (!st || st.on === false) return null;
-  const mode = st.colormode || (st.xy ? 'xy' : st.hue != null ? 'hs' : st.ct ? 'ct' : '');
-  if (mode === 'xy' && st.xy) return xyHex(st.xy);
-  if (mode === 'hs' && st.hue != null) return hsHex(st.hue, st.sat ?? 254);
-  if (st.ct) return ctHex(st.ct);
-  return '#ffc988';
-}
-
-// Färgerna i en scen läses från bryggan en gång och sparas tills scenen ändras
-const sceneCache = new Map();
-async function scenePreviews(scenes, cards) {
-  const ids = [...new Set(cards.filter(c => c.kind === 'scene' && scenes[c.scene]).map(c => c.scene))];
-  await Promise.all(ids.map(async id => {
-    const stamp = scenes[id].lastupdated || '';
-    const hit = sceneCache.get(id);
-    if (hit && hit.stamp === stamp) return;
-    const d = await bridge('GET', `${base()}/scenes/${id}`).catch(() => null);
-    const states = d && d.lightstates ? Object.values(d.lightstates) : [];
-    sceneCache.set(id, { stamp, colors: [...new Set(states.map(stateCss).filter(Boolean))].slice(0, 4) });
-  }));
-  return Object.fromEntries(ids.map(id => [id, sceneCache.get(id).colors]));
-}
-
-// Rummets färg: den första tända lampans
-function groupColors(groups, lights) {
-  const out = {};
-  for (const [id, g] of Object.entries(groups)) {
-    const lit = (g.lights || []).map(l => lights[l] && lights[l].state).find(st => st && st.on);
-    out[id] = stateCss(lit) || stateCss({ on: true, ...g.action });
-  }
-  return out;
+  if (!card.scene) throw new Error('Kortet har ingen scen vald');
+  await scenes.run(card.scene, card.group, card.bri);
 }
 
 // ---------- Aktiva kort ----------
@@ -302,7 +222,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/status') {
       return send(200, {
         paired: Boolean(config.ip && config.username), ip: config.ip || null, lan: lanIps(), port: PORT,
-        swatches: SWATCHES.map(({ id, name, css }) => ({ id, name, css })),
       });
     }
 
@@ -326,7 +245,7 @@ const server = http.createServer(async (req, res) => {
     if (!config.ip || !config.username) return send(400, { error: 'Bryggan är inte kopplad än' });
 
     if (req.method === 'GET' && p === '/api/state') {
-      const [groups, lights, scenes, cfg] = await Promise.all(
+      const [groups, lights, bridgeScenes, cfg] = await Promise.all(
         ['groups', 'lights', 'scenes', 'config'].map(k => bridge('GET', `${base()}/${k}`))
       );
       const err = firstError(groups);
@@ -337,12 +256,15 @@ const server = http.createServer(async (req, res) => {
       }
       if (err) return send(502, { error: err.description });
       if (!Array.isArray(data.cards)) {
-        data.cards = seedCards(groups, scenes);
+        data.cards = seedCards(groups);
+        saveData();
+      } else if (data.cards.some(c => c.kind === 'color' || (c.kind === 'scene' && c.scene && !/^[pb]:/.test(c.scene)))) {
+        data.cards = data.cards.map(c => cleanCard(scenes.migrate(c, bridgeScenes)));
         saveData();
       }
       return send(200, {
-        name: (cfg && cfg.name) || 'HueDeck', groups, lights, scenes, cards: data.cards, roomOrder: data.rooms || [],
-        active: activeCards(lights), previews: await scenePreviews(scenes, data.cards), groupColors: groupColors(groups, lights),
+        name: (cfg && cfg.name) || 'HueDeck', groups, lights, scenes: bridgeScenes, cards: data.cards, roomOrder: data.rooms || [],
+        active: activeCards(lights), previews: await scenes.previews(data.cards), groupColors: scenes.groupColors(groups, lights),
       });
     }
 
@@ -365,6 +287,10 @@ const server = http.createServer(async (req, res) => {
       const putErr = firstError(r);
       if (putErr) return text(502, 'Fel från bryggan: ' + putErr.description);
       return text(200, `${g.name} ${on ? 'tänt' : 'släckt'}`);
+    }
+
+    if (req.method === 'GET' && p === '/api/library') {
+      return send(200, await scenes.library());
     }
 
     if (req.method === 'PUT' && p === '/api/cards') {
