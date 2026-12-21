@@ -294,7 +294,8 @@
     beginPress('room', fz, fz.dataset.g, e);
     const f = e.target.closest('.fader');
     if (f && !S.editRooms) {
-      fd = { f, id: f.dataset.g, x: e.clientX, y: e.clientY, pid: e.pointerId, start: Number(f.getAttribute('aria-valuenow')), moved: false, level: null, last: 0 };
+      if (senders[f.dataset.g]) senders[f.dataset.g].sent = null;
+      fd = { f, id: f.dataset.g, x: e.clientX, y: e.clientY, pid: e.pointerId, start: Number(f.getAttribute('aria-valuenow')), moved: false, level: null };
     }
   });
 
@@ -826,9 +827,34 @@
     f.setAttribute('aria-valuenow', lv);
   }
 
+  // Skickar alltid det senaste värdet: aldrig mer än ett anrop i taget per rum och
+  // högst ett var 250:e ms, eftersom bryggan köar gruppkommandon som kommer för tätt.
+  // Kort övergång (200 ms) så att stegen flyter ihop medan man drar.
+  const senders = {};
   function sendLevel(id, lv) {
     S.fadeBusy = Date.now() + 1500;
-    return api('PUT', '/api/groups/' + id, lv > 0 ? { on: true, bri: toBri(lv) } : { on: false }).catch(fail);
+    const s = senders[id] || (senders[id] = { busy: false, pending: null, last: 0, timer: null, sent: null });
+    s.pending = lv;
+    pump(id);
+  }
+  function pump(id) {
+    const s = senders[id];
+    if (s.busy || s.pending === null || s.timer) return;
+    const wait = s.last + 250 - Date.now();
+    if (wait > 0) {
+      s.timer = setTimeout(() => { s.timer = null; pump(id); }, wait);
+      return;
+    }
+    const lv = s.pending;
+    s.pending = null;
+    if (lv === s.sent) return;
+    s.sent = lv;
+    s.busy = true;
+    s.last = Date.now();
+    S.fadeBusy = Date.now() + 1500;
+    api('PUT', '/api/groups/' + id, lv > 0 ? { on: true, bri: toBri(lv), transitiontime: 2 } : { on: false, transitiontime: 2 })
+      .catch(fail)
+      .finally(() => { s.busy = false; pump(id); });
   }
 
   function moveFader(e) {
@@ -843,11 +869,7 @@
     if (lv === fd.level) return;
     fd.level = lv;
     showLevel(fd.f, lv);
-    const now = Date.now();
-    if (now - fd.last > 450) {
-      fd.last = now;
-      sendLevel(fd.id, lv);
-    }
+    sendLevel(fd.id, lv);
   }
 
   function endFader(cancelled) {
