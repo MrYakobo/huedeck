@@ -1,10 +1,11 @@
 // Scener och färger för HueDeck.
 //
-// En scen i HueDeck är inte låst till ett rum. Den kommer antingen från HueDecks egna
-// färdiga scener (nyckel "p:<id>") eller från en scen som finns på bryggan, utpekad med
-// namn (nyckel "b:<namn>"). När en scen körs i ett rum:
-//   - finns en scen med samma namn på bryggan för just det rummet körs den, exakt som den sparades
-//   - annars fördelas scenens färger över rummets lampor, en färg per lampa i tur och ordning
+// En scen i HueDeck är inte låst till ett rum. Det finns tre sorters scener:
+//   "p:<id>"   färdiga scener i HueDeck: färgerna fördelas över rummets lampor
+//   "h:<id>"   egna scener, gjorda i Scener-fliken: ett läge per lampa i hela hemmet.
+//              Körs scenen i ett rum används bara de lampor som finns i rummet.
+//   "b:<namn>" scener på bryggan, utpekade med namn. Har rummet en egen scen med det
+//              namnet körs den exakt, annars fördelas färgerna som för färdiga scener.
 
 // ---------- Färdiga scener ----------
 
@@ -84,6 +85,15 @@ function stateCss(st) {
   return '#ffc988';
 }
 
+// Ett sparat läge ({ on, bri, hex | ct }) som kommando till en lampa
+function lightBody(st, bri) {
+  if (!st.on) return { on: false, transitiontime: 4 };
+  const body = { on: true, bri: bri ? Math.max(1, Math.round(bri * 2.54)) : st.bri || 200, transitiontime: 4 };
+  if (st.hex) body.xy = hexXy(st.hex);
+  else if (st.ct) body.ct = st.ct;
+  return body;
+}
+
 const uniqueColors = states => [...new Set(states.map(stateCss).filter(Boolean))].slice(0, 4);
 
 // Rummets färg: den första tända lampans
@@ -98,7 +108,10 @@ function groupColors(groups, lights) {
 
 // ---------- Scenbiblioteket ----------
 
-module.exports = function createScenes({ bridge, base, firstError }) {
+module.exports = function createScenes({ bridge, base, firstError, ownScenes }) {
+  const own = () => ownScenes() || [];
+  const ownStates = sc => Object.entries(sc.lights || {}).sort((a, b) => a[0] - b[0]).map(([, st]) => st).filter(st => st.on);
+
   // Scenerna på bryggan, med lägen per lampa. Hämtas en gång per scen och sparas tills scenen ändras.
   const cache = new Map();
 
@@ -131,6 +144,7 @@ module.exports = function createScenes({ bridge, base, firstError }) {
     }
     return {
       presets: PRESETS.map(p => ({ key: 'p:' + p.id, name: p.name, colors: uniqueColors(p.states) })),
+      own: own().map(sc => ({ key: 'h:' + sc.id, name: sc.name, colors: uniqueColors(ownStates(sc)) })),
       bridge: fromBridge,
     };
   }
@@ -145,6 +159,10 @@ module.exports = function createScenes({ bridge, base, firstError }) {
 
   // Lägen för en scennyckel, eller null om scenen inte finns
   async function statesFor(key) {
+    if (key.startsWith('h:')) {
+      const sc = own().find(x => x.id === key.slice(2));
+      return sc ? ownStates(sc) : null;
+    }
     if (key.startsWith('p:')) {
       const p = PRESETS.find(x => x.id === key.slice(2));
       return p ? p.states : null;
@@ -156,6 +174,7 @@ module.exports = function createScenes({ bridge, base, firstError }) {
 
   // Kör en scen i ett rum (group '0' = hela hemmet). bri = 1–100 skriver över scenens ljusstyrka, 0 = scenens egen.
   async function run(key, group, bri) {
+    if (key.startsWith('h:')) return runOwn(key.slice(2), group, bri);
     // Bryggans egen scen för just det här rummet, om den finns och ljusstyrkan inte är ändrad
     if (key.startsWith('b:') && !bri) {
       const name = key.slice(2).trim().toLowerCase();
@@ -190,13 +209,29 @@ module.exports = function createScenes({ bridge, base, firstError }) {
     }
   }
 
+  // Egen scen: varje lampa får sitt sparade läge. Bara lamporna i rummet (eller hela hemmet för '0').
+  async function runOwn(id, group, bri) {
+    const sc = own().find(x => x.id === id);
+    if (!sc) throw new Error('Scenen finns inte längre');
+    const [groups, lights] = await Promise.all([bridge('GET', `${base()}/groups`), bridge('GET', `${base()}/lights`)]);
+    const ids = (group === '0' ? Object.keys(lights) : ((groups[group] || {}).lights || []))
+      .filter(id => sc.lights[id] && lights[id] && lights[id].state.reachable !== false)
+      .sort((a, b) => a - b);
+    if (!ids.length) throw new Error('Scenen har inga lampor som nås här');
+    for (const id of ids) {
+      const st = sc.lights[id];
+      const body = lightBody(st, bri);
+      await bridge('PUT', `${base()}/lights/${id}/state`, body).catch(() => null);
+    }
+  }
+
   // Gamla kort från tidigare versioner: scen-id från bryggan blir scenens namn, färgkort blir en färdig scen
   const SWATCH_PRESET = { varm: 'avkoppling', neutral: 'lasa', kall: 'koncentrera', barnsten: 'myspys', glod: 'brasa', rod: 'rott', rosa: 'blomning', lila: 'lavendel', bla: 'hav' };
   function migrate(card, scenes) {
     if (card.kind === 'color') {
       return { ...card, kind: 'scene', scene: 'p:' + (SWATCH_PRESET[card.swatch] || 'avkoppling') };
     }
-    if (card.kind === 'scene' && card.scene && !/^[pb]:/.test(card.scene)) {
+    if (card.kind === 'scene' && card.scene && !/^[pbh]:/.test(card.scene)) {
       const s = scenes[card.scene];
       return { ...card, scene: s ? 'b:' + s.name : '', bri: 0 };
     }
@@ -206,9 +241,15 @@ module.exports = function createScenes({ bridge, base, firstError }) {
   // Scenens namn utifrån nyckeln
   function sceneName(key) {
     if (!key) return '';
+    if (key.startsWith('h:')) return (own().find(x => x.id === key.slice(2)) || {}).name || '';
     if (key.startsWith('p:')) return (PRESETS.find(p => p.id === key.slice(2)) || {}).name || '';
     return key.slice(2);
   }
 
   return { library, previews, run, migrate, sceneName, groupColors, stateCss, PRESETS };
 };
+
+// Hjälpare som servern också använder
+module.exports.hexXy = hexXy;
+module.exports.stateCss = stateCss;
+module.exports.lightBody = lightBody;

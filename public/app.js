@@ -10,7 +10,7 @@
   const sheetEl = $('#sheet');
   const menuEl = $('#menu');
 
-  const S = { data: null, cards: [], edit: false, editRooms: false, sheet: null, menu: null, lan: [], port: 8080, fadeBusy: 0 };
+  const S = { data: null, cards: [], edit: false, editRooms: false, sheet: null, menu: null, lan: [], port: 8080, fadeBusy: 0, tab: 'home', own: [], draft: null };
   let timer = null;
 
   // ----- Ikoner (Lucide, se icons.js) -----
@@ -170,7 +170,8 @@
       S.lan = s.lan || [];
       S.port = s.port || 8080;
       if (!s.paired) return renderPair(s);
-      $('#dock').hidden = false;
+      $('#dock').hidden = S.tab !== 'home';
+      $('#tabs').hidden = false;
       await refresh(true);
       if (!timer) timer = setInterval(() => refresh(false), 4000);
     } catch (e) {
@@ -207,7 +208,7 @@
       const st = await api('GET', '/api/state');
       if (S.data && S.data.roomOrder && !first) st.roomOrder = S.data.roomOrder;
       S.data = st;
-      $('#title').textContent = st.name || 'HueDeck';
+      if (S.tab === 'home') $('#title').textContent = st.name || 'HueDeck';
       const previews = JSON.stringify(st.previews || {});
       if (first) {
         S.cards = st.cards || [];
@@ -608,6 +609,7 @@
     if (s.type === 'card') body = editorHtml(s.draft);
     else if (s.type === 'shortcut') body = shortcutHtml(s.kind, s.id);
     else if (s.type === 'room') body = roomHtml(s.id);
+    else if (s.type === 'color') body = colorHtml(s);
     if (!body) return closeSheet();
     const keep = sheetEl.querySelector('.panel');
     const scroll = keep ? keep.scrollTop : 0;
@@ -636,6 +638,7 @@
     if (s.type === 'card') editorClick(e);
     else if (s.type === 'shortcut') shortcutClick(e);
     else if (s.type === 'room') roomClick(e);
+    else if (s.type === 'color') colorClick(e);
   });
 
   document.addEventListener('keydown', e => {
@@ -685,8 +688,10 @@
 
   function sceneName(key) {
     const lib = S.library;
-    const hit = lib && [...lib.presets, ...lib.bridge].find(x => x.key === key);
-    return hit ? hit.name : key ? key.slice(2) : '';
+    const hit = lib && [...lib.presets, ...(lib.own || []), ...lib.bridge].find(x => x.key === key);
+    if (hit) return hit.name;
+    const own = key && key.startsWith('h:') && S.own.find(x => x.id === key.slice(2));
+    return own ? own.name : key ? key.slice(2) : '';
   }
 
   // Kortets namn är scenens namn, eller "Släck <rum>". Samma regel som på servern.
@@ -708,18 +713,19 @@
   function sceneStrips(d) {
     const lib = S.library;
     if (!lib) return '<p class="hint">Hämtar scener …</p>';
-    const mine = [...lib.bridge];
+    const own = [...(lib.own || [])];
+    const fromBridge = [...lib.bridge];
     // Ett kort kan peka på en scen som inte visas i listan, till exempel bryggans egen Läsa
-    if (d.scene && ![...lib.presets, ...mine].some(x => x.key === d.scene)) {
-      mine.unshift({ key: d.scene, name: d.scene.slice(2), colors: (S.data.previews || {})[d.scene] || [] });
+    if (d.scene && ![...lib.presets, ...own, ...fromBridge].some(x => x.key === d.scene)) {
+      fromBridge.unshift({ key: d.scene, name: d.scene.slice(2), colors: (S.data.previews || {})[d.scene] || [] });
     }
+    const strip = (list, label) => `<div class="strip" role="radiogroup" aria-label="${label}">${list.map(sc => sceneTile(sc, d.scene)).join('')}</div>`;
     return `
-      <div class="sl">Färdiga</div>
-      <div class="strip" role="radiogroup" aria-label="Färdiga scener">${lib.presets.map(sc => sceneTile(sc, d.scene)).join('')}</div>
       <div class="sl">Dina scener</div>
-      ${mine.length
-        ? `<div class="strip" role="radiogroup" aria-label="Dina scener">${mine.map(sc => sceneTile(sc, d.scene)).join('')}</div>`
-        : '<p class="hint">Scener du sparar från ett rum, eller lägger till i Hue-appen, hamnar här.</p>'}`;
+      ${own.length ? strip(own, 'Dina scener') : '<p class="hint">Scener du gör i fliken Scener hamnar här.</p>'}
+      <div class="sl">Färdiga</div>
+      ${strip(lib.presets, 'Färdiga scener')}
+      ${fromBridge.length ? `<div class="sl">Från bryggan</div>${strip(fromBridge, 'Scener från bryggan')}` : ''}`;
   }
 
   function editorHtml(d) {
@@ -1049,6 +1055,303 @@
     const b = e.target.closest('[data-room]');
     if (b && !S.editRooms) openSheet({ type: 'room', id: b.dataset.room });
   });
+
+  // ----- Flikar -----
+
+  $('#tabs').innerHTML = `
+    <button data-tab="home" aria-current="page">${icon('house', '')}<span>Hem</span></button>
+    <button data-tab="scenes">${icon('palette', '')}<span>Scener</span></button>`;
+
+  $('#tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-tab]');
+    if (b) setTab(b.dataset.tab);
+  });
+
+  function setTab(tab) {
+    if (S.tab === tab) return;
+    S.tab = tab;
+    setEdit(false);
+    setEditRooms(false);
+    closeMenu();
+    closeSheet();
+    $('#tabs').querySelectorAll('[data-tab]').forEach(b => {
+      if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    cardsEl.hidden = tab !== 'home';
+    $('#sceneView').hidden = tab !== 'scenes';
+    $('#dock').hidden = tab !== 'home';
+    $('#title').textContent = tab === 'home' ? (S.data && S.data.name) || 'HueDeck' : 'Scener';
+    main.scrollTop = 0;
+    if (tab === 'scenes') openScenes();
+  }
+
+  // ----- Scener-fliken -----
+  //
+  // En egen scen sparar ett läge för varje lampa i hemmet: { on, bri, hex eller ct }.
+  // Allt du ändrar här syns direkt på lamporna, så att du ser scenen medan du bygger den.
+
+  const sceneView = $('#sceneView');
+  const WHITES = [
+    { ct: 153, name: 'Dagsljus' }, { ct: 233, name: 'Kallvitt' }, { ct: 300, name: 'Neutralt' },
+    { ct: 370, name: 'Varmvitt' }, { ct: 454, name: 'Extra varmt' }, { ct: 500, name: 'Levande ljus' },
+  ];
+  const COLORS = [
+    ['#ff2a1a', 'Röd'], ['#ff5a1f', 'Orangeröd'], ['#ff8c2e', 'Orange'], ['#ffb347', 'Bärnsten'],
+    ['#ffd23f', 'Gul'], ['#c8f25a', 'Lime'], ['#2bd98a', 'Grön'], ['#22c3d6', 'Turkos'],
+    ['#18c8ff', 'Himmelsblå'], ['#1f7bff', 'Blå'], ['#5b4dff', 'Indigo'], ['#8a4dff', 'Lila'],
+    ['#c84dff', 'Violett'], ['#ff4fd8', 'Magenta'], ['#ff2f92', 'Rosa'], ['#ff9a76', 'Persika'],
+  ];
+
+  const stColor = st => (st.hex && safeColor(st.hex)) || ctColor(st.ct || 366);
+  const ownColors = sc => [...new Set(Object.entries(sc.lights || {}).sort((a, b) => a[0] - b[0])
+    .map(([, st]) => st).filter(st => st.on).map(stColor))].slice(0, 4);
+
+  async function openScenes() {
+    try {
+      S.own = (await api('GET', '/api/hscenes')).scenes || [];
+    } catch (e) {
+      return fail(e);
+    }
+    if (S.draft && (!S.draft.id || S.own.some(x => x.id === S.draft.id))) return renderSceneView();
+    if (S.own.length) selectScene(S.own[0].id, false);
+    else newScene();
+  }
+
+  async function newScene() {
+    try {
+      const snap = await api('GET', '/api/hscenes/snapshot');
+      S.draft = { id: '', name: '', lights: snap.lights };
+      S.dirty = false;
+      renderSceneView();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  function selectScene(id, preview = true) {
+    const sc = S.own.find(x => x.id === id);
+    if (!sc) return;
+    S.draft = JSON.parse(JSON.stringify(sc));
+    // Lampor som inte fanns när scenen sparades får sitt nuvarande läge, släckta
+    for (const lid of Object.keys(S.data.lights)) {
+      if (!S.draft.lights[lid]) S.draft.lights[lid] = { on: false, bri: 200, ct: 366 };
+    }
+    S.dirty = false;
+    renderSceneView();
+    if (preview) api('POST', '/api/run', { card: { kind: 'scene', group: '0', scene: 'h:' + id } }).catch(fail);
+  }
+
+  function renderSceneView() {
+    const d = S.draft;
+    if (!d) return;
+    const tiles = S.own.map(sc => {
+      const colors = ownColors(sc);
+      const stripes = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
+      return `<button role="radio" class="st big" data-own="${esc(sc.id)}" aria-checked="${sc.id === d.id}"><span class="sp">${stripes}</span><span class="n">${esc(sc.name)}</span></button>`;
+    }).join('');
+
+    // Lamporna grupperade efter rum, i samma ordning som fadrarna
+    const roomList = rooms().filter(([, g]) => g.type === 'Room');
+    const inRoom = new Set(roomList.flatMap(([, g]) => g.lights));
+    const others = Object.keys(S.data.lights).filter(l => !inRoom.has(l));
+    const groupsHtml = [...roomList.map(([id, g]) => [id, g.name, g.lights]), ...(others.length ? [['', 'Övriga lampor', others]] : [])]
+      .map(([gid, name, lids]) => `
+        <section class="sroom">
+          <div class="srh">${icon(gid ? roomIcon(gid) : 'lightbulb', '')}<h3>${esc(name)}</h3>
+            ${gid ? `<button class="btn small" data-roomcolor="${esc(gid)}">Färg för rummet</button>` : ''}</div>
+          ${lids.filter(l => S.data.lights[l]).map(lightRow).join('')}
+        </section>`).join('');
+
+    sceneView.innerHTML = `
+      <div class="strip scenes" role="radiogroup" aria-label="Dina scener">
+        <button class="st big add" data-new aria-checked="${!d.id}">${icon('plus', '')}<span class="n">Ny scen</span></button>
+        ${tiles}
+      </div>
+      <label class="fl">Namn<input id="scName" value="${esc(d.name)}" maxlength="32" placeholder="${d.id ? '' : 'Ny scen'}" autocomplete="off"></label>
+      <p class="hint">${d.id ? 'Det du ändrar syns direkt på lamporna. Spara för att uppdatera scenen.' : 'Utgår från hur det lyser just nu. Det du ändrar syns direkt på lamporna.'}</p>
+      ${groupsHtml}
+      <div class="seactions">
+        <button class="btn primary" data-scsave>${d.id ? 'Spara ändringar' : 'Spara scen'}</button>
+        ${d.id ? '<button class="btn danger" data-scdel>Ta bort</button>' : ''}
+      </div>`;
+    const strip = sceneView.querySelector('.strip');
+    const sel = strip.querySelector('[aria-checked=true]');
+    if (sel) strip.scrollLeft = sel.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2;
+  }
+
+  function lightRow(lid) {
+    const l = S.data.lights[lid];
+    const st = S.draft.lights[lid] || (S.draft.lights[lid] = { on: false, bri: 200, ct: 366 });
+    const gone = l.state.reachable === false;
+    const pct = Math.max(1, Math.round((st.bri || 200) / 2.54));
+    return `
+      <div class="srow${st.on ? '' : ' off'}${gone ? ' gone' : ''}" data-row="${esc(lid)}">
+        <button class="cdot" data-pick="${esc(lid)}" style="--c:${stColor(st)}" aria-label="Färg för ${esc(l.name)}"></button>
+        <div class="smid">
+          <span class="sname">${esc(l.name)}${gone ? ' <em>nås ej</em>' : ''}</span>
+          <input type="range" min="1" max="100" value="${pct}" data-sbri="${esc(lid)}" aria-label="Ljusstyrka ${esc(l.name)}">
+        </div>
+        <button class="tg" data-stoggle="${esc(lid)}" aria-pressed="${st.on}" aria-label="Tänd eller släck ${esc(l.name)} i scenen"></button>
+      </div>`;
+  }
+
+  // Uppdatera en lamprad utan att rita om allt, så att reglage och scroll ligger kvar
+  function updateRow(lid) {
+    const row = sceneView.querySelector(`[data-row="${CSS.escape(lid)}"]`);
+    const st = S.draft.lights[lid];
+    if (!row || !st) return;
+    row.classList.toggle('off', !st.on);
+    row.querySelector('.cdot').style.setProperty('--c', stColor(st));
+    row.querySelector('[data-stoggle]').setAttribute('aria-pressed', String(st.on));
+    row.querySelector('[data-sbri]').value = Math.max(1, Math.round((st.bri || 200) / 2.54));
+  }
+
+  function markDirty() {
+    S.dirty = true;
+  }
+
+  // Skicka en lampas läge direkt, högst ungefär sex gånger i sekunden per lampa
+  const liveSenders = {};
+  function liveLight(lid) {
+    const l = S.data.lights[lid];
+    if (!l || l.state.reachable === false) return;
+    const s = liveSenders[lid] || (liveSenders[lid] = { busy: false, pending: false, last: 0, timer: null });
+    s.pending = true;
+    pumpLight(lid);
+  }
+  function pumpLight(lid) {
+    const s = liveSenders[lid];
+    if (s.busy || !s.pending || s.timer) return;
+    const wait = s.last + 160 - Date.now();
+    if (wait > 0) {
+      s.timer = setTimeout(() => { s.timer = null; pumpLight(lid); }, wait);
+      return;
+    }
+    s.pending = false;
+    s.busy = true;
+    s.last = Date.now();
+    const st = S.draft.lights[lid];
+    const body = st.on ? { on: true, bri: st.bri, transitiontime: 2, ...(st.hex ? { hex: st.hex } : { ct: st.ct }) } : { on: false, transitiontime: 2 };
+    Object.assign(S.data.lights[lid].state, { on: st.on, bri: st.bri });
+    S.fadeBusy = Date.now() + 1500;
+    api('PUT', '/api/lights/' + lid, body).catch(fail).finally(() => { s.busy = false; pumpLight(lid); });
+  }
+
+  sceneView.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'scName') { S.draft.name = t.value; markDirty(); return; }
+    if (t.dataset.sbri) {
+      const st = S.draft.lights[t.dataset.sbri];
+      st.bri = toBri(Number(t.value));
+      st.on = true;
+      markDirty();
+      updateRow(t.dataset.sbri);
+      liveLight(t.dataset.sbri);
+    }
+  });
+
+  sceneView.addEventListener('click', async e => {
+    const t = e.target;
+    if (t.closest('[data-new]')) return newScene();
+    const own = t.closest('[data-own]');
+    if (own) return selectScene(own.dataset.own);
+    const tog = t.closest('[data-stoggle]');
+    if (tog) {
+      const st = S.draft.lights[tog.dataset.stoggle];
+      st.on = !st.on;
+      markDirty();
+      updateRow(tog.dataset.stoggle);
+      liveLight(tog.dataset.stoggle);
+      return;
+    }
+    const pk = t.closest('[data-pick]');
+    if (pk) return openSheet({ type: 'color', light: pk.dataset.pick });
+    const rc = t.closest('[data-roomcolor]');
+    if (rc) return openSheet({ type: 'color', room: rc.dataset.roomcolor });
+    if (t.closest('[data-scsave]')) return saveScene();
+    const del = t.closest('[data-scdel]');
+    if (del) {
+      // Två tryck för att ta bort, så att det inte händer av misstag
+      if (!del.dataset.armed) {
+        del.dataset.armed = '1';
+        del.textContent = 'Tryck igen för att ta bort';
+        setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.textContent = 'Ta bort'; } }, 3000);
+        return;
+      }
+      try {
+        const name = S.draft.name;
+        S.own = (await api('DELETE', '/api/hscenes/' + S.draft.id)).scenes || [];
+        S.library = null;
+        toast(`${name} togs bort`);
+        if (S.own.length) selectScene(S.own[0].id, false);
+        else newScene();
+        refresh(false);
+      } catch (err) {
+        fail(err);
+      }
+    }
+  });
+
+  async function saveScene() {
+    const d = S.draft;
+    const name = d.name.trim() || 'Ny scen';
+    try {
+      const r = await api('PUT', '/api/hscenes', { id: d.id || undefined, name, lights: d.lights });
+      S.own = r.scenes || [];
+      S.draft = JSON.parse(JSON.stringify(r.scene));
+      S.dirty = false;
+      S.library = null;
+      renderSceneView();
+      toast(`${name} är sparad`);
+      refresh(false);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  // Färgvalet: för en lampa, eller för alla lampor i ett rum
+  function colorTargets(s) {
+    if (s.light) return [s.light];
+    const g = groups()[s.room];
+    return g ? g.lights.filter(l => S.draft.lights[l]) : [];
+  }
+
+  function colorHtml(s) {
+    const ids = colorTargets(s);
+    if (!ids.length || !S.draft) return '';
+    const first = S.draft.lights[ids[0]];
+    const same = ids.every(l => {
+      const st = S.draft.lights[l];
+      return (st.hex || '') === (first.hex || '') && (st.hex || st.ct === first.ct);
+    });
+    const sel = same ? (first.hex ? 'h' + first.hex : 'c' + first.ct) : '';
+    const title = s.light ? S.data.lights[s.light].name : 'Hela ' + groupName(s.room).toLowerCase();
+    return `
+      <h2>${esc(title)}</h2>
+      <div class="fl">Vitt</div>
+      <div class="cgrid" role="radiogroup" aria-label="Vita toner">
+        ${WHITES.map(w => `<button role="radio" class="cpick" data-ct="${w.ct}" style="--c:${ctColor(w.ct)}" aria-checked="${sel === 'c' + w.ct}" aria-label="${w.name}"><span>${w.name}</span></button>`).join('')}
+      </div>
+      <div class="fl">Färg</div>
+      <div class="cgrid" role="radiogroup" aria-label="Färger">
+        ${COLORS.map(([hex, n]) => `<button role="radio" class="cpick" data-hex="${hex}" style="--c:${hex}" aria-checked="${sel === 'h' + hex}" aria-label="${n}"></button>`).join('')}
+      </div>`;
+  }
+
+  function colorClick(e) {
+    const b = e.target.closest('[data-ct], [data-hex]');
+    if (!b || !S.draft) return;
+    for (const l of colorTargets(S.sheet)) {
+      const st = S.draft.lights[l];
+      if (b.dataset.hex) { st.hex = b.dataset.hex; delete st.ct; } else { st.ct = Number(b.dataset.ct); delete st.hex; }
+      st.on = true;
+      updateRow(l);
+      liveLight(l);
+    }
+    markDirty();
+    sheetEl.querySelectorAll('.cpick').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+  }
 
   start();
 })();

@@ -82,10 +82,44 @@ const base = () => '/api/' + config.username;
 
 // ---------- Kort ----------
 
-const scenes = require('./scenes')({ bridge, base, firstError });
-
 const newId = () => Math.random().toString(36).slice(2, 10);
 const clamp = (n, lo, hi, d) => (Number.isFinite(+n) ? Math.min(hi, Math.max(lo, Math.round(+n))) : d);
+
+const scenes = require('./scenes')({ bridge, base, firstError, ownScenes: () => data.scenes });
+const { hexXy, stateCss } = require('./scenes');
+
+// En egen scen: { id, name, lights: { <lamp-id>: { on, bri 1–254, hex eller ct } } }
+function cleanOwnScene(sc) {
+  sc = sc && typeof sc === 'object' ? sc : {};
+  const lights = {};
+  for (const [id, st] of Object.entries(sc.lights || {})) {
+    if (!/^\d{1,4}$/.test(id) || !st || typeof st !== 'object') continue;
+    const out = { on: Boolean(st.on), bri: clamp(st.bri, 1, 254, 200) };
+    if (typeof st.hex === 'string' && /^#[0-9a-f]{6}$/i.test(st.hex)) out.hex = st.hex.toLowerCase();
+    else out.ct = clamp(st.ct, 153, 500, 366);
+    lights[id] = out;
+  }
+  return {
+    id: typeof sc.id === 'string' && /^[a-z0-9]{1,16}$/.test(sc.id) ? sc.id : newId(),
+    name: String(sc.name || '').trim().slice(0, 32) || 'Min scen',
+    lights,
+  };
+}
+
+// Hur lamporna lyser just nu, i samma form som en egen scen
+function snapshot(lights) {
+  const out = {};
+  for (const [id, l] of Object.entries(lights)) {
+    const st = l.state || {};
+    const s = { on: Boolean(st.on), bri: st.bri || 200 };
+    if (st.colormode === 'ct' && st.ct) s.ct = st.ct;
+    else if (st.colormode === 'xy' || st.colormode === 'hs') s.hex = stateCss({ ...st, on: true });
+    else s.ct = st.ct || 366;
+    out[id] = s;
+  }
+  return out;
+}
+
 
 // Ett kort är antingen en scen eller släck, för ett rum, en zon eller hela hemmet ('0').
 // scene: "p:<id>" för en färdig scen, "b:<namn>" för en scen från bryggan.
@@ -93,7 +127,7 @@ const clamp = (n, lo, hi, d) => (Number.isFinite(+n) ? Math.min(hi, Math.max(lo,
 function cleanCard(c) {
   c = c && typeof c === 'object' ? c : {};
   const kind = c.kind === 'off' ? 'off' : 'scene';
-  const scene = kind === 'scene' && typeof c.scene === 'string' && /^[pb]:./.test(c.scene) ? c.scene.slice(0, 80) : '';
+  const scene = kind === 'scene' && typeof c.scene === 'string' && /^[pbh]:./.test(c.scene) ? c.scene.slice(0, 80) : '';
   return {
     id: typeof c.id === 'string' && /^[a-z0-9]{1,16}$/.test(c.id) ? c.id : newId(),
     name: String(c.name || 'Kort').slice(0, 40),
@@ -276,7 +310,7 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(data.cards)) {
         data.cards = seedCards(groups);
         saveData();
-      } else if (data.cards.some(c => c.kind === 'color' || (c.kind === 'scene' && c.scene && !/^[pb]:/.test(c.scene)))) {
+      } else if (data.cards.some(c => c.kind === 'color' || (c.kind === 'scene' && c.scene && !/^[pbh]:/.test(c.scene)))) {
         data.cards = data.cards.map(c => cleanCard(scenes.migrate(c, bridgeScenes)));
         saveData();
       }
@@ -306,6 +340,29 @@ const server = http.createServer(async (req, res) => {
       const putErr = firstError(r);
       if (putErr) return text(502, 'Fel från bryggan: ' + putErr.description);
       return text(200, `${g.name} ${on ? 'tänt' : 'släckt'}`);
+    }
+
+    // Egna scener (Scener-fliken)
+    if (req.method === 'GET' && p === '/api/hscenes/snapshot') {
+      return send(200, { lights: snapshot(await bridge('GET', `${base()}/lights`)) });
+    }
+    if (req.method === 'GET' && p === '/api/hscenes') {
+      return send(200, { scenes: data.scenes || [] });
+    }
+    if (req.method === 'PUT' && p === '/api/hscenes') {
+      const sc = cleanOwnScene(await readBody(req));
+      data.scenes = (data.scenes || []).filter(x => x.id !== sc.id).concat(sc);
+      nameCards(await bridge('GET', `${base()}/groups`));
+      saveData();
+      return send(200, { scene: sc, scenes: data.scenes });
+    }
+    let hs = p.match(/^\/api\/hscenes\/([a-z0-9]{1,16})$/);
+    if (req.method === 'DELETE' && hs) {
+      data.scenes = (data.scenes || []).filter(x => x.id !== hs[1]);
+      data.cards = (data.cards || []).map(c => (c.scene === 'h:' + hs[1] ? { ...c, scene: '' } : c));
+      nameCards(await bridge('GET', `${base()}/groups`));
+      saveData();
+      return send(200, { scenes: data.scenes });
     }
 
     if (req.method === 'GET' && p === '/api/library') {
@@ -414,6 +471,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'PUT' && m) {
       const body = await readBody(req);
       const sub = m[1] === 'groups' ? 'action' : 'state';
+      // Färg som #rrggbb från appen blir Hues xy
+      if (typeof body.hex === 'string' && /^#[0-9a-f]{6}$/i.test(body.hex)) body.xy = hexXy(body.hex);
+      delete body.hex;
       const r = await bridge('PUT', `${base()}/${m[1]}/${m[2]}/${sub}`, body);
       const err = firstError(r);
       if (err) return send(400, { error: err.description });

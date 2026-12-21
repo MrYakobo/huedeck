@@ -18,13 +18,21 @@ Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och lj
 
 Gillar du hur det lyser just nu? Öppna rummet och spara läget som en ny scen på bryggan, direkt som ett kort.
 
+### Bygg egna scener
+
+I fliken Scener ligger dina scener överst, och under dem alla lampor i hemmet, rum för rum. Ge varje lampa en färg eller vit ton, ljusstyrka och av eller på, eller sätt en färg på ett helt rum på en gång. Det du ändrar syns direkt på lamporna, och Ny scen utgår från hur det lyser just nu.
+
+En scen gäller hela hemmet. På ett kort kan du ändå använda den för ett enskilt rum, och då ändras bara det rummets lampor.
+
+<p align="center"><img src="docs/scener.png" width="260" alt="Scener-fliken med scener överst och lampor per rum"></p>
+
 ### Ordna som på hemskärmen
 
 Håll inne ett kort för en meny där du kan redigera det, ta bort det eller göra det till en genväg. Håll inne och dra så börjar korten vicka, precis som apparna på iPhone, och du flyttar dem dit du vill. Kortet får rummets ikon.
 
 ### Scener som inte är låsta till ett rum
 
-Välj rum och scen var för sig, så funkar Varm blomning lika bra i köket som i vardagsrummet. HueDeck har femton färdiga scener, och alla scener på bryggan finns med under Dina scener. Om rummet har en egen scen med samma namn på bryggan körs den exakt som den sparades. Annars fördelas scenens färger över rummets lampor. Ljusstyrkan kan du låta scenen bestämma, eller låsa till till exempel 5 %.
+Välj rum och scen var för sig, så funkar Varm blomning lika bra i köket som i vardagsrummet. Kortet kan använda dina egna scener, HueDecks femton färdiga scener eller scenerna på bryggan. Om rummet har en egen scen med samma namn på bryggan körs den exakt som den sparades. Annars fördelas scenens färger över rummets lampor. Ljusstyrkan kan du låta scenen bestämma, eller låsa till till exempel 5 %.
 
 ### Alla rum längst ner
 
@@ -80,7 +88,7 @@ Servern skriver också ut en adress som du kan öppna från telefonen på samma 
 
 Bryggans IP och nyckel sparas i `hue-config.json` bredvid skriptet. Filen ligger i `.gitignore` och ska inte checkas in, eftersom nyckeln ger full kontroll över bryggan.
 
-Korten sparas i `huedeck-data.json`. Första gången skapas några kort automatiskt från bryggans scener.
+Korten och dina egna scener sparas i `huedeck-data.json`. Första gången skapas några kort automatiskt från bryggans scener.
 
 ### Inställningar
 
@@ -159,7 +167,11 @@ Webbsidan använder de här endpointsen, som också går att anropa direkt:
 | `POST` | `/api/pair` | Kopplar bryggan (tryck på knappen först) |
 | `GET` | `/api/state` | Rum, lampor, scener, kort, aktiva kort och färger |
 | `POST` | `/api/scenes` | Sparar rummets nuvarande ljus som en ny scen, `{"group":"1","name":"Min kväll"}` |
-| `GET` | `/api/library` | Alla scener att välja bland: de färdiga och bryggans |
+| `GET` | `/api/library` | Alla scener att välja bland: egna, färdiga och bryggans |
+| `GET` | `/api/hscenes` | Dina egna scener |
+| `GET` | `/api/hscenes/snapshot` | Hur alla lampor lyser just nu, som en scen |
+| `PUT` | `/api/hscenes` | Sparar en egen scen, `{"name":"Kväll","lights":{"1":{"on":true,"bri":180,"hex":"#ff9a76"}}}` |
+| `DELETE` | `/api/hscenes/:id` | Tar bort en egen scen |
 | `PUT` | `/api/cards` | Sparar alla kort i ordning, `{"cards":[...]}` |
 | `PUT` | `/api/rooms` | Sparar rummens ordning, `{"order":["1","3"]}` |
 | `POST` | `/api/cards/:id/run` | Kör ett sparat kort |
