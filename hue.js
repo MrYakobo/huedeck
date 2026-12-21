@@ -116,6 +116,24 @@ function seedCards(groups) {
   ].map(cleanCard);
 }
 
+// Kortets namn är alltid scenens namn, eller "Släck <rum>"
+function cardName(card, groups) {
+  if (card.kind === 'off') {
+    return card.group === '0' ? 'Släck allt' : 'Släck ' + String((groups[card.group] || {}).name || 'rummet').toLowerCase();
+  }
+  return scenes.sceneName(card.scene) || 'Välj en scen';
+}
+
+function nameCards(groups) {
+  let changed = false;
+  data.cards = data.cards.map(c => {
+    const name = cardName(c, groups);
+    if (name !== c.name) changed = true;
+    return { ...c, name };
+  });
+  return changed;
+}
+
 async function runCard(card) {
   if (card.kind === 'off') {
     const r = await bridge('PUT', `${base()}/groups/${card.group}/action`, { on: false });
@@ -262,6 +280,7 @@ const server = http.createServer(async (req, res) => {
         data.cards = data.cards.map(c => cleanCard(scenes.migrate(c, bridgeScenes)));
         saveData();
       }
+      if (nameCards(groups)) saveData();
       return send(200, {
         name: (cfg && cfg.name) || 'HueDeck', groups, lights, scenes: bridgeScenes, cards: data.cards, roomOrder: data.rooms || [],
         active: activeCards(lights), previews: await scenes.previews(data.cards), groupColors: scenes.groupColors(groups, lights),
@@ -297,6 +316,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (!Array.isArray(body.cards)) return send(400, { error: 'cards saknas' });
       data.cards = body.cards.slice(0, 60).map(cleanCard);
+      nameCards(await bridge('GET', `${base()}/groups`));
       saveData();
       return send(200, { cards: data.cards });
     }

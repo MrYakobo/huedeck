@@ -203,5 +203,12 @@ module.exports = function createScenes({ bridge, base, firstError }) {
     return card;
   }
 
-  return { library, previews, run, migrate, groupColors, stateCss, PRESETS };
+  // Scenens namn utifrån nyckeln
+  function sceneName(key) {
+    if (!key) return '';
+    if (key.startsWith('p:')) return (PRESETS.find(p => p.id === key.slice(2)) || {}).name || '';
+    return key.slice(2);
+  }
+
+  return { library, previews, run, migrate, sceneName, groupColors, stateCss, PRESETS };
 };

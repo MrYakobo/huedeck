@@ -536,8 +536,8 @@
   // ----- Kontextmeny -----
 
   const MENUS = {
-    card: [['shortcut', 'Lägg till som genväg'], ['edit', 'Redigera kort'], ['reorder', 'Ordna om kort'], ['delete', 'Ta bort', 'danger']],
-    room: [['shortcut', 'Lägg till som genväg'], ['open', 'Scener och lampor'], ['reorder', 'Ordna om rum']],
+    card: [['shortcut', 'Lägg till som genväg', 'zap'], ['edit', 'Redigera kort', 'pencil'], ['reorder', 'Ordna om kort', 'move'], ['delete', 'Ta bort', 'trash-2', 'danger']],
+    room: [['shortcut', 'Lägg till som genväg', 'zap'], ['open', 'Scener och lampor', 'sliders-horizontal'], ['reorder', 'Ordna om rum', 'move']],
   };
 
   function openMenu(kind, id) {
@@ -554,7 +554,7 @@
     menuEl.innerHTML = `
       <div class="scrim" data-close></div>
       <div class="menu" role="menu" style="top:${top}px;left:${left}px">
-        ${items.map(([act, label, cls]) => `<button role="menuitem" data-act="${act}"${cls ? ` class="${cls}"` : ''}>${label}</button>`).join('')}
+        ${items.map(([act, label, ic, cls]) => `<button role="menuitem" data-act="${act}"${cls ? ` class="${cls}"` : ''}><span>${label}</span>${icon(ic, '')}</button>`).join('')}
       </div>`;
     const lift = el.cloneNode(true);
     lift.classList.add('lift');
@@ -689,9 +689,14 @@
     return hit ? hit.name : key ? key.slice(2) : '';
   }
 
-  function namePlaceholder(d) {
+  // Kortets namn är scenens namn, eller "Släck <rum>". Samma regel som på servern.
+  function cardNameFor(d) {
     if (d.kind === 'off') return d.group === '0' ? 'Släck allt' : 'Släck ' + groupName(d.group).toLowerCase();
-    return sceneName(d.scene) || 'Till exempel Sova';
+    return sceneName(d.scene) || 'Välj en scen';
+  }
+  function updateTitle(d) {
+    const t = document.getElementById('edTitle');
+    if (t) t.textContent = cardNameFor(d);
   }
 
   function sceneTile(sc, sel) {
@@ -720,8 +725,8 @@
   function editorHtml(d) {
     const places = [['0', 'Hela hemmet'], ...rooms().map(([id, g]) => [id, g.name])];
     return `
-      <h2>${d.id ? 'Redigera kort' : 'Nytt kort'}</h2>
-      <label class="fl">Namn<input id="fName" value="${esc(d.name)}" maxlength="40" placeholder="${esc(namePlaceholder(d))}" autocomplete="off"></label>
+      <div class="hint">${d.id ? 'Redigera kort' : 'Nytt kort'}</div>
+      <h2 id="edTitle">${esc(cardNameFor(d))}</h2>
       <div class="fl">Vad ska hända?</div>
       <div class="opts two" role="radiogroup" aria-label="Vad kortet gör">
         <button role="radio" data-kind="scene" aria-checked="${d.kind === 'scene'}">${icon('sparkles', '')}<span>Scen</span></button>
@@ -738,7 +743,7 @@
         <div class="chips" role="radiogroup" aria-label="Ljusstyrka">
           ${BRI_CHOICES.map(([v, t]) => `<button role="radio" class="btn" data-bri="${v}" aria-checked="${(d.bri || 0) === v}">${t}</button>`).join('')}
         </div>` : ''}
-      <div class="row">
+      <div class="row actions">
         <button class="btn primary" data-act="save">Spara</button>
         ${d.kind === 'scene' ? '<button class="btn" data-act="test">Testa</button>' : ''}
         ${d.id ? '<button class="btn danger" data-act="del">Ta bort</button>' : ''}
@@ -746,16 +751,13 @@
   }
 
   function syncDraft() {
-    const d = S.sheet.draft;
-    const name = document.getElementById('fName');
-    if (name) d.name = name.value;
-    return d;
+    return S.sheet.draft;
   }
 
   function finalDraft() {
     const d = { ...syncDraft() };
     if (d.kind === 'scene' && !d.scene) throw new Error('Välj en scen först');
-    if (!d.name.trim()) d.name = namePlaceholder(d);
+    d.name = cardNameFor(d);
     if (d.kind === 'off') { d.scene = ''; d.bri = 0; }
     return d;
   }
@@ -776,14 +778,14 @@
     if (g) {
       d.group = g.dataset.group;
       pick(g, 'data-group');
-      $('#fName').placeholder = namePlaceholder(d);
+      updateTitle(d);
       return;
     }
     const sc = e.target.closest('[data-scene]');
     if (sc) {
       d.scene = sc.dataset.scene;
       pick(sc, 'data-scene');
-      $('#fName').placeholder = namePlaceholder(d);
+      updateTitle(d);
       return;
     }
     const b = e.target.closest('[data-bri]');
