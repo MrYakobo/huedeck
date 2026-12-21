@@ -51,6 +51,8 @@ Lägg sidan på hemskärmen i Safari (Dela > Lägg till på hemskärmen), så ö
 | `hue.js` | Servern: pratar med bryggan, sparar kort och serverar webbappen |
 | `public/index.html`, `public/style.css`, `public/app.js` | Webbappen |
 | `public/icons.js` | Ikonerna, från [Lucide](https://lucide.dev) (ISC-licens) |
+| `deploy/` | Installation och automatisk uppdatering på en Raspberry Pi |
+| `demo/fake-bridge.js` | Låtsasbryggan för demoläget |
 
 Allt är vanlig JavaScript utan byggsteg, så det är bara att ändra och ladda om.
 
@@ -102,31 +104,43 @@ Varje kort och scen kan köras med ett vanligt GET-anrop, vilket gör det enkelt
 2. Ange `http://DIN-PI:8080/scen/sova`.
 3. Lägg genvägen i Kontrollcenter, på låsskärmen eller som Tillbakatryck under Hjälpmedel > Touch.
 
-## Köra som tjänst på en Raspberry Pi
+## Raspberry Pi med automatisk deploy
 
-Exempel på `/etc/systemd/system/huedeck.service`:
-
-```ini
-[Unit]
-Description=HueDeck
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-WorkingDirectory=/home/pi/huedeck
-ExecStart=/usr/bin/node hue.js
-Restart=always
-User=pi
-
-[Install]
-WantedBy=multi-user.target
-```
+Klona repot på Pi:n och kör installationen en gång:
 
 ```bash
-sudo systemctl enable --now huedeck
+git clone https://github.com/MrYakobo/huedeck
+cd huedeck
+sudo ./deploy/install.sh
 ```
 
+Skriptet gör två saker:
+
+1. Skapar tjänsten `huedeck`, som startar HueDeck när Pi:n startar. Finns tjänsten redan lämnas den orörd.
+2. Skapar timern `huedeck-update`, som varje minut kollar om något nytt har pushats till `main`. Finns det något hämtar den det och startar om HueDeck. Annars händer ingenting.
+
+Pi:n behöver inte vara nåbar utifrån: den hämtar själv från GitHub. Har någon ändrat filer direkt på Pi:n så att de krockar avbryts uppdateringen, och HueDeck fortsätter köra som innan.
+
+| Gör så här | Kommando |
+| --- | --- |
+| Se vad som har hänt | `journalctl -u huedeck-update -n 20` |
+| Uppdatera direkt | `sudo systemctl start huedeck-update` |
+| Kolla mer sällan | `sudo INTERVAL=5min ./deploy/install.sh` |
+| Stäng av automatisk deploy | `sudo systemctl disable --now huedeck-update.timer` |
+
 Ge gärna bryggan och Pi:n fasta IP-adresser i routern.
+
+## Utveckla lokalt med demoläge
+
+Du behöver ingen brygga för att jobba på appen:
+
+```bash
+npm run dev
+```
+
+Det startar HueDeck på http://localhost:8080 mot en låtsasbrygga med sju rum, lampor och scener. Allt du gör i appen ändrar låtsasbryggan, så fadrar, scener och kort beter sig som på riktigt. Servern startar om av sig själv när `hue.js` ändras, och ändringar i `public/` syns när du laddar om sidan. Korten i demoläget sparas i `huedeck-demo.json`, skilt från de riktiga.
+
+Utan npm: `node hue.js --demo`.
 
 ## API
 

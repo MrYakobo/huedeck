@@ -1,0 +1,12 @@
+{
+  "name": "huedeck",
+  "private": true,
+  "description": "Lokal styrning av Philips Hue som webbapp",
+  "scripts": {
+    "start": "node hue.js",
+    "dev": "node --watch hue.js --demo"
+  },
+  "engines": {
+    "node": ">=18.11"
+  }
+}

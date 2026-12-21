@@ -13,17 +13,26 @@ const path = require('path');
 const os = require('os');
 
 const PORT = Number(process.env.PORT) || 8080;
+
+// Demoläge: node hue.js --demo  kör mot en låtsasbrygga med påhittade rum, så att
+// appen går att utveckla utan riktig brygga. Korten sparas då i huedeck-demo.json.
+const DEMO = process.argv.includes('--demo') || process.env.HUE_DEMO === '1';
+const fakeBridge = DEMO ? require('./demo/fake-bridge')() : null;
+
 const CONFIG = path.join(__dirname, 'hue-config.json');
-const DATA = path.join(__dirname, 'huedeck-data.json');
+const DATA = path.join(__dirname, DEMO ? 'huedeck-demo.json' : 'huedeck-data.json');
 
 let config = {};
-try { config = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch {}
-if (process.env.HUE_IP) config.ip = process.env.HUE_IP;
+if (DEMO) config = { ip: 'demo', username: 'demo' };
+else {
+  try { config = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch {}
+  if (process.env.HUE_IP) config.ip = process.env.HUE_IP;
+}
 
 let data = {};
 try { data = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch {}
 
-const saveConfig = () => fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2));
+const saveConfig = () => { if (!DEMO) fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2)); };
 const saveData = () => fs.writeFileSync(DATA, JSON.stringify(data, null, 2));
 
 // Färger som ett kort kan ha. ct = färgtemperatur (vita lampor), hue/sat = färg.
@@ -43,6 +52,7 @@ const SWATCHES = [
 
 // Bryggan har ett självsignerat certifikat, därför rejectUnauthorized: false.
 function bridge(method, p, body) {
+  if (fakeBridge) return fakeBridge(method, p, body);
   return new Promise((resolve, reject) => {
     const payload = body ? JSON.stringify(body) : null;
     const req = https.request({
@@ -325,7 +335,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log('HueDeck körs:');
+  console.log(DEMO ? 'HueDeck körs i demoläge, med en låtsasbrygga:' : 'HueDeck körs:');
   console.log(`  http://localhost:${PORT}`);
   lanIps().forEach(ip => console.log(`  http://${ip}:${PORT}   (från telefonen på samma wifi)`));
   console.log('Avsluta med Ctrl+C.');
