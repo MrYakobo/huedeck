@@ -17,7 +17,7 @@
   // ----- Ikoner (Lucide, se icons.js) -----
 
   const ICONS = window.ICONS || {};
-  const ICON_NAMES = Object.keys(ICONS);
+  const ICON_NAMES = Object.keys(ICONS).filter(n => n !== 'triangle-alert'); // varningen är ingen kortikon
   const icon = (name, cls) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.lightbulb || ''}</svg>`;
 
   // Rummets typ ("class") från bryggan väljer ikon
@@ -25,7 +25,7 @@
     [/living|lounge/i, 'sofa'], [/kitchen/i, 'cooking-pot'], [/dining/i, 'utensils'], [/kids|nursery/i, 'baby'],
     [/bedroom|guest/i, 'bed-double'], [/bath|toilet/i, 'bath'], [/hall|door|corridor|stair|floor|attic|garage/i, 'door-open'],
     [/office|computer|studio/i, 'monitor'], [/tv/i, 'tv'], [/garden|terrace|balcony|porch|pool|carport|driveway/i, 'trees'],
-    [/music/i, 'music'], [/recreation|gym|party/i, 'party-popper'],
+    [/music/i, 'music'], [/recreation|gym|party/i, 'party-popper'], [/home|house/i, 'house'],
   ];
   function roomIcon(id) {
     if (id === '0') return 'house';
@@ -82,7 +82,42 @@
       .sort((a, b) => pos(a[0]) - pos(b[0])
         || (a[1].type === b[1].type ? a[1].name.localeCompare(b[1].name, 'sv') : a[1].type === 'Room' ? -1 : 1));
   }
-  const levelOf = g => (g.state && g.state.any_on ? Math.max(1, Math.round(((g.action && g.action.bri) || 254) / 2.54)) : 0);
+  // Ett rums läge räknas från lamporna, inte från det senaste kommandot till gruppen.
+  // Annars blir zoner som överlappar fel: släcker du Hemma ska Allmänytor också visa 0.
+  // Nivå = snittet av de tända lampornas ljusstyrka, som i Hue-appen. Lampor som inte nås räknas inte.
+  function roomInfo(g) {
+    const ls = ((g && g.lights) || []).map(l => S.data.lights[l]).filter(Boolean);
+    const reach = ls.filter(l => l.state.reachable !== false);
+    const on = reach.filter(l => l.state.on);
+    const avg = list => Math.max(1, Math.round(list.reduce((a, l) => a + (l.state.bri || 254), 0) / list.length / 2.54));
+    return {
+      level: on.length ? avg(on) : 0,
+      onLevel: reach.length ? avg(reach) : 100, // nivån rummet får om man tänder det
+      gone: ls.filter(l => l.state.reachable === false).map(l => l.name),
+      na: ls.length > 0 && reach.length === 0,
+    };
+  }
+  const levelOf = g => roomInfo(g).level;
+
+  // Uppdatera lampornas läge här direkt, så att alla fadrar som delar lampor följer med
+  // medan man drar. Nästa hämtning från servern rättar till det som inte stämmer.
+  function applyLocal(groupId, body) {
+    const ids = groupId === '0' ? Object.keys(S.data.lights) : ((groups()[groupId] || {}).lights || []);
+    for (const id of ids) {
+      const st = S.data.lights[id] && S.data.lights[id].state;
+      if (!st || st.reachable === false) continue;
+      if ('on' in body) st.on = body.on;
+      if (body.bri) { st.bri = body.bri; st.on = true; }
+    }
+    syncFaders();
+  }
+  function syncFaders() {
+    fadersEl.querySelectorAll('.fader').forEach(f => {
+      if (fd && fd.f === f) return;
+      const g = groups()[f.dataset.g];
+      if (g && !f.classList.contains('na')) showLevel(f, levelOf(g));
+    });
+  }
   const toBri = pct => Math.max(1, Math.round(pct * 2.54));
 
   function ctColor(ct) {
@@ -98,10 +133,37 @@
     if (a.ct) return ctColor(a.ct);
     return '#ffc988';
   }
+  // Färger kommer från servern som #rrggbb; allt annat ignoreras
+  const safeColor = c => (/^#[0-9a-f]{6}$/i.test(c) ? c : null);
+
+  // Kortets färger: scenens färger från bryggan, den valda färgen, eller grått för släck
+  function cardColors(c) {
+    if (c.kind === 'color') return [(SW.find(s => s.id === c.swatch) || SW[0] || {}).css || '#ffc988'];
+    if (c.kind === 'off') return [];
+    const pv = (S.data && S.data.previews && S.data.previews[c.scene]) || [];
+    return pv.map(safeColor).filter(Boolean);
+  }
   function cardColor(c) {
-    if (c.kind === 'color') return (SW.find(s => s.id === c.swatch) || SW[0]).css;
     if (c.kind === 'off') return '#8a7a80';
-    return '#ffb15a';
+    return cardColors(c)[0] || '#ffb15a';
+  }
+
+  // Aktiva kort: servern vet vilka som fortfarande stämmer med lamporna.
+  // Direkt efter ett tryck visas kortet som aktivt innan servern hunnit svara.
+  let optimistic = null;
+  function isActive(id) {
+    if (optimistic && optimistic.id === id && Date.now() < optimistic.until) return true;
+    return Boolean(S.data && S.data.active && S.data.active.includes(id));
+  }
+  function updateActive() {
+    cardsEl.querySelectorAll('.card[data-id]').forEach(el => el.classList.toggle('active', isActive(el.dataset.id)));
+  }
+  // Användaren ändrade ett rum själv: kort som styr rummet är inte längre aktiva
+  function clearActiveFor(groupId) {
+    const hit = c => c.group === groupId || c.group === '0' || groupId === '0';
+    if (optimistic && S.cards.some(c => c.id === optimistic.id && hit(c))) optimistic = null;
+    if (S.data && S.data.active) S.data.active = S.data.active.filter(id => !S.cards.some(c => c.id === id && hit(c)));
+    updateActive();
   }
   function cardSub(c) {
     if (c.kind === 'color') return `${groupName(c.group)} · ${c.bri} %`;
@@ -164,10 +226,16 @@
       if (S.data && S.data.roomOrder && !first) st.roomOrder = S.data.roomOrder;
       S.data = st;
       $('#title').textContent = st.name || 'HueDeck';
+      const previews = JSON.stringify(st.previews || {});
       if (first) {
         S.cards = st.cards || [];
         renderCards();
+      } else if (previews !== S.previewKey && !drag && !press) {
+        renderCards();
+      } else {
+        updateActive();
       }
+      S.previewKey = previews;
       renderFaders();
       if (S.sheet && S.sheet.type === 'room') renderSheet();
     } catch (e) {
@@ -185,14 +253,18 @@
   function renderCards() {
     cardsEl.classList.toggle('edit', S.edit);
     updateDone();
-    const html = S.cards.map((c, i) => `
-      <div class="card" data-id="${esc(c.id)}" role="button" tabindex="0" aria-label="${esc(c.name)}, ${esc(cardSub(c))}"
+    const html = S.cards.map((c, i) => {
+      const colors = c.kind === 'scene' ? cardColors(c) : [];
+      return `
+      <div class="card${isActive(c.id) ? ' active' : ''}" data-id="${esc(c.id)}" role="button" tabindex="0" aria-label="${esc(c.name)}, ${esc(cardSub(c))}"
            style="--c:${cardColor(c)};--d:${-(i % 5) * 0.07}s">
         ${S.edit ? `<button class="del" data-del="${esc(c.id)}" aria-label="Ta bort ${esc(c.name)}"><span>−</span></button>` : ''}
         ${icon(cardIcon(c), 'ic')}
+        ${colors.length > 1 ? `<span class="pal" aria-hidden="true">${colors.map(x => `<i style="background:${x}"></i>`).join('')}</span>` : ''}
         <span class="nm">${esc(c.name)}</span>
         <span class="sub">${esc(cardSub(c))}</span>
-      </div>`).join('');
+      </div>`;
+    }).join('');
     const add = S.edit || !S.cards.length ? '<button class="card add" id="addCard" aria-label="Lägg till kort">+</button>' : '';
     cardsEl.innerHTML = html + add;
   }
@@ -236,9 +308,11 @@
       void el.offsetWidth;
       el.classList.add('ran');
     }
+    optimistic = { id, until: Date.now() + 2500 };
+    updateActive();
     try {
       await api('POST', `/api/cards/${id}/run`);
-      setTimeout(() => refresh(false), 500);
+      setTimeout(() => refresh(false), 900);
     } catch (e) {
       fail(e);
     }
@@ -293,7 +367,7 @@
     if (!fz) return;
     beginPress('room', fz, fz.dataset.g, e);
     const f = e.target.closest('.fader');
-    if (f && !S.editRooms) {
+    if (f && !S.editRooms && !f.classList.contains('na')) {
       if (senders[f.dataset.g]) senders[f.dataset.g].sent = null;
       fd = { f, id: f.dataset.g, x: e.clientX, y: e.clientY, pid: e.pointerId, start: Number(f.getAttribute('aria-valuenow')), moved: false, level: null };
     }
@@ -765,11 +839,18 @@
       .filter(([, s]) => s.group === id && !s.recycle)
       .sort((a, b) => a[1].name.localeCompare(b[1].name, 'sv'));
     const lights = g.lights.map(l => [l, S.data.lights[l]]).filter(([, l]) => l);
+    const info = roomInfo(g);
+    const warn = info.na
+      ? 'Inga lampor här nås just nu. De kan vara avstängda vid strömbrytaren eller för långt från bryggan.'
+      : info.gone.length
+        ? `${info.gone.join(', ')} nås inte. ${info.gone.length > 1 ? 'De' : 'Den'} kan vara ${info.gone.length > 1 ? 'avstängda' : 'avstängd'} vid strömbrytaren eller för långt från bryggan.`
+        : '';
     return `
       <div class="rh">
         <div class="rt">${icon(roomIcon(id), '')}<h2>${esc(g.name)}</h2></div>
-        <button class="btn ${on ? '' : 'primary'}" data-room-toggle>${on ? 'Släck' : 'Tänd'}</button>
+        ${info.na ? '' : `<button class="btn ${on ? '' : 'primary'}" data-room-toggle>${on ? 'Släck' : 'Tänd'}</button>`}
       </div>
+      ${warn ? `<div class="warnbox" role="note">${icon('triangle-alert', '')}<span>${esc(warn)}</span></div>` : ''}
       ${scenes.length ? `<div class="fl">Scener</div><div class="chips">${scenes.map(([sid, s]) => `<button class="btn" data-scene="${esc(sid)}">${esc(s.name)}</button>`).join('')}</div>` : ''}
       <div class="fl">Lampor</div>
       ${lights.map(([lid, l]) => {
@@ -782,15 +863,20 @@
   async function roomClick(e) {
     const id = S.sheet.id;
     const g = groups()[id];
+    if (e.target.closest('[data-room-toggle], [data-scene], [data-light]')) clearActiveFor(id);
     try {
       if (e.target.closest('[data-room-toggle]')) {
-        await api('PUT', '/api/groups/' + id, { on: !(levelOf(g) > 0) });
+        const body = { on: !(levelOf(g) > 0) };
+        applyLocal(id, body);
+        await api('PUT', '/api/groups/' + id, body);
       } else if (e.target.closest('[data-scene]')) {
         await api('PUT', '/api/groups/' + id, { scene: e.target.closest('[data-scene]').dataset.scene });
       } else if (e.target.closest('[data-light]')) {
         const b = e.target.closest('[data-light]');
         const next = b.getAttribute('aria-pressed') !== 'true';
         b.setAttribute('aria-pressed', String(next));
+        if (S.data.lights[b.dataset.light]) S.data.lights[b.dataset.light].state.on = next;
+        syncFaders();
         await api('PUT', '/api/lights/' + b.dataset.light, { on: next });
       } else return;
       setTimeout(() => refresh(false), 400);
@@ -806,16 +892,20 @@
     if (drag && drag.kind === 'room') return;
     const list = rooms();
     fadersEl.innerHTML = list.length ? list.map(([id, g], i) => {
-      const lv = levelOf(g);
+      const info = roomInfo(g);
+      const lv = info.na ? 0 : info.level;
+      const warn = !info.na && info.gone.length
+        ? `<small class="warn">${icon('triangle-alert', '')}${info.gone.length} nås ej</small>` : '';
       return `
         <div class="fz" data-g="${esc(id)}" style="--d:${-(i % 5) * 0.07}s">
-          <div class="fader${lv > 12 ? ' lit' : ''}" data-g="${esc(id)}" role="slider" tabindex="0" aria-label="Ljusstyrka ${esc(g.name)}"
-               aria-valuemin="0" aria-valuemax="100" aria-valuenow="${lv}" style="--c:${lightColor(g.action)}">
+          <div class="fader${lv > 12 ? ' lit' : ''}${info.na ? ' na' : ''}" data-g="${esc(id)}" role="slider" tabindex="0"
+               aria-label="Ljusstyrka ${esc(g.name)}${info.na ? ', nås ej' : ''}" ${info.na ? 'aria-disabled="true"' : ''}
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="${lv}" style="--c:${safeColor((S.data.groupColors || {})[id]) || lightColor(g.action)}">
             <div class="fill" style="height:${lv}%"></div>
-            <span class="pv">${lv ? lv + ' %' : 'Av'}</span>
+            <span class="pv">${info.na ? 'Nås ej' : lv ? lv + ' %' : 'Av'}</span>
             ${icon(roomIcon(id), 'fic')}
           </div>
-          <button class="fname" data-room="${esc(id)}">${esc(g.name)}</button>
+          <button class="fname" data-room="${esc(id)}"><span>${esc(g.name)}</span>${warn}</button>
         </div>`;
     }).join('') : '<p class="hint">Inga rum på bryggan</p>';
   }
@@ -833,6 +923,7 @@
   const senders = {};
   function sendLevel(id, lv) {
     S.fadeBusy = Date.now() + 1500;
+    clearActiveFor(id);
     const s = senders[id] || (senders[id] = { busy: false, pending: null, last: 0, timer: null, sent: null });
     s.pending = lv;
     pump(id);
@@ -852,6 +943,7 @@
     s.busy = true;
     s.last = Date.now();
     S.fadeBusy = Date.now() + 1500;
+    applyLocal(id, lv > 0 ? { on: true, bri: toBri(lv) } : { on: false });
     api('PUT', '/api/groups/' + id, lv > 0 ? { on: true, bri: toBri(lv), transitiontime: 2 } : { on: false, transitiontime: 2 })
       .catch(fail)
       .finally(() => { s.busy = false; pump(id); });
@@ -882,8 +974,10 @@
       // Tryck utan att dra: tänd eller släck rummet
       const g = groups()[p.id];
       const on = g && levelOf(g) > 0;
-      showLevel(p.f, on ? 0 : levelOf({ state: { any_on: true }, action: g ? g.action : {} }));
+      showLevel(p.f, on ? 0 : roomInfo(g).onLevel);
       S.fadeBusy = Date.now() + 1500;
+      clearActiveFor(p.id);
+      applyLocal(p.id, { on: !on });
       api('PUT', '/api/groups/' + p.id, { on: !on }).then(() => setTimeout(() => refresh(false), 600), fail);
     }
   }

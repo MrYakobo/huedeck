@@ -10,7 +10,7 @@ module.exports = function createFakeBridge() {
   const lights = {
     1: { name: 'Golvlampa', room: 1, state: ct(190, 420) },
     2: { name: 'Hyllan', room: 1, state: ct(150, 450) },
-    3: { name: 'Taklampa', room: 1, state: { ...off } },
+    3: { name: 'Taklampa', room: 1, state: { ...off }, reachable: false },
     4: { name: 'Pendlar', room: 2, state: ct(130, 330) },
     5: { name: 'Bänkbelysning', room: 2, state: ct(200, 300) },
     6: { name: 'Nattlampa', room: 3, state: hs(20, 0, 254) },
@@ -30,22 +30,29 @@ module.exports = function createFakeBridge() {
     5: { name: 'Sovrum', class: 'Bedroom' },
     6: { name: 'Badrum', class: 'Bathroom' },
     7: { name: 'Kontor', class: 'Office' },
+    // Zoner: egna listor med lampor, som kan överlappa rummen och varandra
+    8: { name: 'Allmänytor', class: 'Other', zone: true, lights: ['1', '2', '3', '4', '5', '6', '7', '8', '11', '12'] },
+    9: { name: 'Hemma', class: 'Home', zone: true, lights: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'] },
   };
 
-  // Varje scen sätter ett läge på alla lampor i sitt rum
+  const xy = (bri, x, y) => ({ on: true, bri, colormode: 'xy', xy: [x, y] });
+
+  // Varje scen sätter ett läge på lamporna i sitt rum: samma för alla (set) eller per lampa (lights)
   const scenes = {
     s1: { name: 'Sova', group: '3', set: hs(3, 0, 254) },
     s2: { name: 'Läsa', group: '3', set: ct(230, 300) },
-    s3: { name: 'Myspys', group: '1', set: hs(110, 5500, 230) },
+    s3: { name: 'Myspys', group: '1', lights: { 1: hs(140, 5500, 230), 2: hs(90, 2800, 254), 3: { ...off } } },
     s4: { name: 'Läsa', group: '1', set: ct(254, 300) },
-    s5: { name: 'Dämpat', group: '1', set: ct(50, 454) },
+    s5: { name: 'Solnedgång', group: '1', lights: { 1: xy(160, 0.58, 0.38), 2: xy(120, 0.45, 0.25), 3: xy(90, 0.52, 0.41) } },
     s6: { name: 'Koncentrera', group: '2', set: ct(254, 233) },
     s7: { name: 'Kväll', group: '2', set: ct(90, 454) },
     s8: { name: 'Natt', group: '5', set: hs(15, 2800, 254) },
     s9: { name: 'Fokus', group: '7', set: ct(254, 200) },
+    s10: { name: 'Nordljus', group: '5', lights: { 9: xy(140, 0.17, 0.55), 10: xy(110, 0.16, 0.10) } },
   };
+  const sceneState = (sc, l) => (sc.lights ? sc.lights[l] || { ...off } : sc.set);
 
-  const roomLights = id => Object.keys(lights).filter(l => String(lights[l].room) === String(id));
+  const roomLights = id => (rooms[id] && rooms[id].lights) || Object.keys(lights).filter(l => String(lights[l].room) === String(id));
 
   function groupView(id) {
     const ids = roomLights(id);
@@ -54,7 +61,7 @@ module.exports = function createFakeBridge() {
     return {
       name: rooms[id].name,
       class: rooms[id].class,
-      type: 'Room',
+      type: rooms[id].zone ? 'Zone' : 'Room',
       lights: ids,
       state: { any_on: on.length > 0, all_on: on.length === ids.length },
       action: { ...first.state, on: on.length > 0 },
@@ -66,8 +73,8 @@ module.exports = function createFakeBridge() {
     if (body.scene) return;
     if ('on' in body) s.on = body.on;
     if (body.bri !== undefined) { s.bri = body.bri; s.on = body.on !== false; }
-    if (body.ct !== undefined) { s.ct = body.ct; s.colormode = 'ct'; }
-    if (body.hue !== undefined) { s.hue = body.hue; s.sat = body.sat ?? s.sat ?? 254; s.colormode = 'hs'; }
+    if (body.ct !== undefined) { s.ct = body.ct; s.colormode = 'ct'; delete s.xy; }
+    if (body.hue !== undefined) { s.hue = body.hue; s.sat = body.sat ?? s.sat ?? 254; s.colormode = 'hs'; delete s.xy; }
     if (s.on && !s.bri) s.bri = 200;
     if (s.on && !s.colormode) Object.assign(s, { colormode: 'ct', ct: 400 });
   }
@@ -75,7 +82,7 @@ module.exports = function createFakeBridge() {
   function recall(sceneId) {
     const sc = scenes[sceneId];
     if (!sc) return false;
-    for (const l of roomLights(sc.group)) lights[l].state = { ...sc.set };
+    for (const l of roomLights(sc.group)) lights[l].state = { ...sceneState(sc, l) };
     return true;
   }
 
@@ -101,7 +108,16 @@ module.exports = function createFakeBridge() {
         return Object.fromEntries(Object.keys(rooms).map(g => [g, groupView(g)]));
       }
       if (kind === 'scenes') {
-        return Object.fromEntries(Object.entries(scenes).map(([sid, s]) => [sid, { name: s.name, type: 'GroupScene', group: s.group }]));
+        if (id) {
+          const sc = scenes[id];
+          if (!sc) return notFound(path);
+          const states = Object.fromEntries(roomLights(sc.group).map(l => {
+            const { colormode, ...st } = sceneState(sc, l);
+            return [l, st];
+          }));
+          return { name: sc.name, type: 'GroupScene', group: sc.group, lightstates: states, lastupdated: '2026-12-21T12:00:00' };
+        }
+        return Object.fromEntries(Object.entries(scenes).map(([sid, s]) => [sid, { name: s.name, type: 'GroupScene', group: s.group, lastupdated: '2026-12-21T12:00:00' }]));
       }
       return notFound(path);
     }

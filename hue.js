@@ -138,6 +138,116 @@ async function runCard(card) {
   if (err) throw new Error(err.description);
 }
 
+// ---------- Färger ----------
+
+// Lampans läge (xy, hue/sat eller ct) som en CSS-färg, för förhandsvisning i appen.
+// Ljusstyrkan räknas inte med, så att färgen syns även för dämpade lampor.
+const toHex = rgb => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+
+function ctHex(ct) {
+  const t = Math.min(1, Math.max(0, (ct - 153) / (500 - 153)));
+  return toHex([238 + 17 * t, 243 - 73 * t, 255 - 175 * t].map(v => v / 255));
+}
+
+function hsHex(hue, sat) {
+  const h = (hue / 65535) * 360;
+  const s = sat / 254;
+  const l = 0.62;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return toHex([f(0), f(8), f(4)]);
+}
+
+function xyHex([x, y]) {
+  if (!y) return '#ffc988';
+  const X = x / y;
+  const Z = (1 - x - y) / y;
+  let rgb = [
+    X * 1.656492 - 0.354851 - Z * 0.255038,
+    -X * 0.707196 + 1.655397 + Z * 0.036152,
+    X * 0.051713 - 0.121364 + Z * 1.01153,
+  ].map(c => Math.max(0, c));
+  const gamma = c => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+  rgb = rgb.map(gamma);
+  const max = Math.max(...rgb) || 1;
+  return toHex(rgb.map(c => c / max));
+}
+
+function stateCss(st) {
+  if (!st || st.on === false) return null;
+  const mode = st.colormode || (st.xy ? 'xy' : st.hue != null ? 'hs' : st.ct ? 'ct' : '');
+  if (mode === 'xy' && st.xy) return xyHex(st.xy);
+  if (mode === 'hs' && st.hue != null) return hsHex(st.hue, st.sat ?? 254);
+  if (st.ct) return ctHex(st.ct);
+  return '#ffc988';
+}
+
+// Färgerna i en scen läses från bryggan en gång och sparas tills scenen ändras
+const sceneCache = new Map();
+async function scenePreviews(scenes, cards) {
+  const ids = [...new Set(cards.filter(c => c.kind === 'scene' && scenes[c.scene]).map(c => c.scene))];
+  await Promise.all(ids.map(async id => {
+    const stamp = scenes[id].lastupdated || '';
+    const hit = sceneCache.get(id);
+    if (hit && hit.stamp === stamp) return;
+    const d = await bridge('GET', `${base()}/scenes/${id}`).catch(() => null);
+    const states = d && d.lightstates ? Object.values(d.lightstates) : [];
+    sceneCache.set(id, { stamp, colors: [...new Set(states.map(stateCss).filter(Boolean))].slice(0, 4) });
+  }));
+  return Object.fromEntries(ids.map(id => [id, sceneCache.get(id).colors]));
+}
+
+// Rummets färg: den första tända lampans
+function groupColors(groups, lights) {
+  const out = {};
+  for (const [id, g] of Object.entries(groups)) {
+    const lit = (g.lights || []).map(l => lights[l] && lights[l].state).find(st => st && st.on);
+    out[id] = stateCss(lit) || stateCss({ on: true, ...g.action });
+  }
+  return out;
+}
+
+// ---------- Aktiva kort ----------
+
+// Ett kort är aktivt så länge lamporna det styr ser ut som när kortet kördes.
+// Ändras något, från HueDeck, Hue-appen eller en knapp, slutar kortet vara aktivt.
+const active = new Map(); // kort-id -> { lights: [...], sig: sträng, eller null innan första avläsningen }
+
+function lightsSig(all, ids) {
+  return ids.map(id => {
+    const st = (all[id] || {}).state || {};
+    if (!st.on) return id + ':av';
+    const mode = st.colormode;
+    const color = mode === 'xy' && st.xy ? 'xy' + st.xy.map(v => v.toFixed(3)) : mode === 'hs' ? `hs${st.hue},${st.sat}` : `ct${st.ct}`;
+    return `${id}:${st.bri}:${color}`;
+  }).join('|');
+}
+
+async function track(card) {
+  const [groups, lights] = await Promise.all([bridge('GET', `${base()}/groups`), bridge('GET', `${base()}/lights`)]);
+  const ids = card.group === '0' ? Object.keys(lights) : ((groups[card.group] || {}).lights || []);
+  for (const [id, a] of active) {
+    if (id === card.id || a.lights.some(l => ids.includes(l))) active.delete(id);
+  }
+  const entry = { lights: ids, sig: null };
+  active.set(card.id, entry);
+  // Läs av lamporna när kommandot har gått fram
+  setTimeout(async () => {
+    try {
+      const now = await bridge('GET', `${base()}/lights`);
+      if (active.get(card.id) === entry) entry.sig = lightsSig(now, ids);
+    } catch {}
+  }, 700);
+}
+
+function activeCards(lights) {
+  for (const [id, a] of active) {
+    if (a.sig !== null && lightsSig(lights, a.lights) !== a.sig) active.delete(id);
+  }
+  const ids = new Set((data.cards || []).map(c => c.id));
+  return [...active.keys()].filter(id => ids.has(id));
+}
+
 // ---------- Server ----------
 
 // Webbappens filer i public/
@@ -230,7 +340,10 @@ const server = http.createServer(async (req, res) => {
         data.cards = seedCards(groups, scenes);
         saveData();
       }
-      return send(200, { name: (cfg && cfg.name) || 'HueDeck', groups, lights, scenes, cards: data.cards, roomOrder: data.rooms || [] });
+      return send(200, {
+        name: (cfg && cfg.name) || 'HueDeck', groups, lights, scenes, cards: data.cards, roomOrder: data.rooms || [],
+        active: activeCards(lights), previews: await scenePreviews(scenes, data.cards), groupColors: groupColors(groups, lights),
+      });
     }
 
     if (req.method === 'PUT' && p === '/api/rooms') {
@@ -274,6 +387,7 @@ const server = http.createServer(async (req, res) => {
       const card = (data.cards || []).find(c => c.id === m[1]);
       if (!card) return send(404, { error: 'Kortet finns inte' });
       await runCard(card);
+      await track(card).catch(() => {});
       return send(200, { ok: true });
     }
 
@@ -283,6 +397,7 @@ const server = http.createServer(async (req, res) => {
       const card = (data.cards || []).find(c => c.id === m[1]);
       if (!card) return text(404, 'Kortet finns inte längre');
       await runCard(card);
+      await track(card).catch(() => {});
       return text(200, card.name);
     }
 
