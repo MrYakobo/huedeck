@@ -136,7 +136,7 @@ input[type=range] { display: block; width: 100%; height: 32px; margin-top: 4px; 
 #tabs button svg { width: 24px; height: 24px; }
 #tabs [aria-current=page] { color: var(--accent); }
 
-.strip.scenes { position: sticky; top: -8px; z-index: 3; background: var(--bg); margin: -8px -16px 6px; padding: 10px 16px 10px; scroll-padding-inline: 16px; border-bottom: 1px solid #2a2125; }
+.strip.scenes { margin: 0 -16px 6px; padding: 2px 16px 8px; scroll-padding-inline: 16px; }
 .st.big { width: 128px; }
 .st.big .sp { height: 70px; }
 .st.add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-style: dashed; color: var(--sub); }
@@ -149,7 +149,10 @@ input[type=range] { display: block; width: 100%; height: 32px; margin-top: 4px; 
 .srh h3 { margin: 0; font-size: 17px; flex: 1; }
 .btn.small { min-height: 36px; padding: 0 12px; font-size: 13px; }
 .srow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2e2428; }
-.cdot { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: var(--c); box-shadow: 0 0 14px -2px var(--c); padding: 0; }
+.cdot { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: var(--c); box-shadow: 0 0 14px -2px var(--c); padding: 0; font-weight: 700; font-size: 14px; }
+.srow.sel .cdot { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.srow { cursor: pointer; }
+.srow.sel { background: #1f171b; margin-inline: -8px; padding-inline: 8px; border-radius: 12px; }
 .srow.off .cdot { opacity: .35; box-shadow: none; }
 .srow.gone { opacity: .55; }
 .smid { flex: 1; min-width: 0; }
@@ -158,8 +161,14 @@ input[type=range] { display: block; width: 100%; height: 32px; margin-top: 4px; 
 .smid input[type=range] { margin-top: 0; height: 28px; }
 .srow.off .smid input { opacity: .45; }
 .seactions { position: sticky; bottom: -20px; z-index: 2; display: flex; gap: 10px; flex-wrap: wrap; margin: 20px -16px -20px; padding: 12px 16px 20px; background: var(--bg); border-top: 1px solid var(--line); }
-.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 10px; }
-.cpick { aspect-ratio: 1; border-radius: 50%; border: 2px solid transparent; background: var(--c); padding: 0; position: relative; }
-.cpick span { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 2px; font-size: 10px; color: var(--sub); white-space: nowrap; }
-.cgrid:has(span) { row-gap: 26px; }
-.cpick[aria-checked=true] { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+
+/* Färghjulet i Scener-fliken */
+.wheelbox { position: sticky; top: -8px; z-index: 3; background: var(--bg); margin: 4px -16px 0; padding: 10px 16px 14px; border-bottom: 1px solid #2a2125; }
+.wheelbox .seg { max-width: 240px; margin: 0 auto 12px; }
+.wheel { position: relative; width: min(100%, 300px, 32vh); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.wheel.color { background: radial-gradient(closest-side, #fff, rgba(255, 255, 255, 0)), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.wheel.white { background: linear-gradient(to bottom, #eef3ff, #f7cfa8, #ffaa50); }
+.ldot { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 2px solid #fff; background: var(--c);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .5); display: grid; place-items: center; font-size: 12px; font-weight: 700; pointer-events: auto; }
+.ldot.off { opacity: .55; border-style: dashed; }
+.ldot.sel { width: 42px; height: 42px; margin: -21px 0 0 -21px; z-index: 2; font-size: 15px; box-shadow: 0 0 0 3px var(--accent), 0 4px 14px rgba(0, 0, 0, .55); }
