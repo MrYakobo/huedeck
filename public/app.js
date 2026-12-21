@@ -1077,6 +1077,7 @@
       else b.removeAttribute('aria-current');
     });
     cardsEl.hidden = tab !== 'home';
+    main.classList.toggle('tab-scenes', tab === 'scenes');
     $('#sceneView').hidden = tab !== 'scenes';
     $('#dock').hidden = tab !== 'home';
     $('#title').textContent = tab === 'home' ? (S.data && S.data.name) || 'HueDeck' : 'Scener';
@@ -1192,36 +1193,43 @@
       const stripes = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
       return `<button role="radio" class="st big" data-own="${esc(sc.id)}" aria-checked="${sc.id === d.id}"><span class="sp">${stripes}</span><span class="n">${esc(sc.name)}</span></button>`;
     }).join('');
-    const order = lampOrder();
-    const groupsHtml = lampGroups().map(([gid, name, lids]) => `
-      <section class="sroom">
-        <div class="srh">${icon(gid ? roomIcon(gid) : 'lightbulb', '')}<h3>${esc(name)}</h3></div>
-        ${lids.map(l => lightRow(l, order.indexOf(l) + 1)).join('')}
-      </section>`).join('');
+    const roomOf = lampRooms();
+    const chips = lampOrder().map((lid, i) => lampChip(lid, i + 1, roomOf[lid])).join('');
 
     sceneView.innerHTML = `
       <div class="strip scenes" role="radiogroup" aria-label="Dina scener">
         <button class="st big add" data-new aria-checked="${!d.id}">${icon('plus', '')}<span class="n">Ny scen</span></button>
         ${tiles}
       </div>
-      <label class="fl">Namn<input id="scName" value="${esc(d.name)}" maxlength="32" placeholder="Ny scen" autocomplete="off"></label>
-      <div class="wheelbox">
+      <div class="scrow">
+        <input id="scName" value="${esc(d.name)}" maxlength="32" placeholder="Namnge scenen" autocomplete="off" aria-label="Scenens namn">
         <div class="seg" role="radiogroup" aria-label="Färg eller vitt">
           <button role="radio" data-mode="color" aria-checked="${S.wheelMode === 'color'}">Färg</button>
           <button role="radio" data-mode="white" aria-checked="${S.wheelMode === 'white'}">Vitt</button>
         </div>
-        <div class="wheel ${S.wheelMode}" id="wheel" aria-label="${S.wheelMode === 'color' ? 'Färghjul' : 'Vita toner, kallt överst och varmt nederst'}. Välj en lampa i listan och dra den, eller tryck där den ska vara."></div>
       </div>
-      <p class="hint">Välj en lampa i listan och dra den i hjulet, eller tryck där den ska vara. ${d.id ? 'Spara för att uppdatera scenen.' : 'Scenen utgår från hur det lyser just nu.'}</p>
-      ${groupsHtml}
+      <div class="wheelwrap">
+        <div class="wheel ${S.wheelMode}" id="wheel" aria-label="${S.wheelMode === 'color' ? 'Färghjul' : 'Vita toner, kallt överst och varmt nederst'}. Välj en lampa och dra den, eller tryck där den ska vara."></div>
+      </div>
+      <div class="strip lamps" role="radiogroup" aria-label="Lampor">${chips}</div>
+      <div class="lampctl" id="lampctl"></div>
       <div class="seactions">
         <button class="btn primary" data-scsave>${d.id ? 'Spara ändringar' : 'Spara scen'}</button>
         ${d.id ? '<button class="btn danger" data-scdel>Ta bort</button>' : ''}
       </div>`;
     renderDots();
-    const strip = sceneView.querySelector('.strip');
-    const sel = strip.querySelector('[aria-checked=true]');
-    if (sel) strip.scrollLeft = sel.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2;
+    renderCtl();
+    for (const strip of sceneView.querySelectorAll('.strip')) {
+      const sel = strip.querySelector('[aria-checked=true]');
+      if (sel) strip.scrollLeft = sel.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2;
+    }
+  }
+
+  // Vilket rum varje lampa ligger i (första rummet om den finns i flera)
+  function lampRooms() {
+    const out = {};
+    for (const [id, name, lids] of lampGroups()) for (const l of lids) if (!(l in out)) out[l] = id ? name : '';
+    return out;
   }
 
   // Prickarna i hjulet: lamporna i det läge som visas (färg eller vitt)
@@ -1252,35 +1260,49 @@
     }).join('');
   }
 
-  function lightRow(lid, num) {
+  function lampChip(lid, num, room) {
     const l = S.data.lights[lid];
     const st = S.draft.lights[lid] || (S.draft.lights[lid] = { on: false, bri: 200, ct: 366 });
-    const gone = l.state.reachable === false;
-    const pct = Math.max(1, Math.round((st.bri || 200) / 2.54));
     const c = toHex(stColor(st));
+    const gone = l.state.reachable === false;
     return `
-      <div class="srow${st.on ? '' : ' off'}${gone ? ' gone' : ''}${lid === S.selLamp ? ' sel' : ''}" data-row="${esc(lid)}">
-        <button class="cdot" data-sel="${esc(lid)}" style="--c:${c};color:${readable(c)}" aria-pressed="${lid === S.selLamp}" aria-label="Välj ${esc(l.name)} i hjulet">${num}</button>
-        <div class="smid">
-          <span class="sname">${esc(l.name)}${gone ? ' <em>nås ej</em>' : ''}</span>
-          <input type="range" min="1" max="100" value="${pct}" data-sbri="${esc(lid)}" aria-label="Ljusstyrka ${esc(l.name)}">
-        </div>
-        <button class="tg" data-stoggle="${esc(lid)}" aria-pressed="${st.on}" aria-label="Tänd eller släck ${esc(l.name)} i scenen"></button>
-      </div>`;
+      <button role="radio" class="lchip${st.on ? '' : ' off'}${gone ? ' gone' : ''}" data-sel="${esc(lid)}" aria-checked="${lid === S.selLamp}">
+        <span class="cdot" style="--c:${c};color:${readable(c)}">${num}</span>
+        <span class="ln">${esc(l.name)}</span>
+        <span class="lroom">${gone ? 'Nås ej' : esc(room || '')}</span>
+      </button>`;
   }
 
-  // Uppdatera en lamprad utan att rita om allt, så att reglage och scroll ligger kvar
-  function updateRow(lid) {
-    const row = sceneView.querySelector(`[data-row="${CSS.escape(lid)}"]`);
+  // Ljusstyrka och av/på för den valda lampan
+  function renderCtl() {
+    const box = document.getElementById('lampctl');
+    const lid = S.selLamp;
+    const l = lid && S.data.lights[lid];
+    if (!box || !l) { if (box) box.innerHTML = ''; return; }
     const st = S.draft.lights[lid];
-    if (!row || !st) return;
+    const pct = Math.max(1, Math.round((st.bri || 200) / 2.54));
+    box.innerHTML = `
+      <span class="cname">${esc(l.name)}</span>
+      <input type="range" min="1" max="100" value="${pct}" data-sbri="${esc(lid)}" aria-label="Ljusstyrka ${esc(l.name)}">
+      <button class="tg" data-stoggle="${esc(lid)}" aria-pressed="${st.on}" aria-label="Tänd eller släck ${esc(l.name)} i scenen"></button>`;
+  }
+
+  // Uppdatera en lampas kort (och reglagen om den är vald) utan att rita om allt
+  function updateRow(lid) {
+    const chip = sceneView.querySelector(`[data-sel="${CSS.escape(lid)}"]`);
+    const st = S.draft.lights[lid];
+    if (!chip || !st) return;
     const c = toHex(stColor(st));
-    row.classList.toggle('off', !st.on);
-    const dot = row.querySelector('.cdot');
+    chip.classList.toggle('off', !st.on);
+    const dot = chip.querySelector('.cdot');
     dot.style.setProperty('--c', c);
     dot.style.color = readable(c);
-    row.querySelector('[data-stoggle]').setAttribute('aria-pressed', String(st.on));
-    row.querySelector('[data-sbri]').value = Math.max(1, Math.round((st.bri || 200) / 2.54));
+    if (lid === S.selLamp) {
+      const tg = sceneView.querySelector('#lampctl [data-stoggle]');
+      if (tg) tg.setAttribute('aria-pressed', String(st.on));
+      const r = sceneView.querySelector('#lampctl [data-sbri]');
+      if (r && document.activeElement !== r) r.value = Math.max(1, Math.round((st.bri || 200) / 2.54));
+    }
   }
 
   function selectLamp(lid) {
@@ -1289,8 +1311,13 @@
     const mode = st && isWhite(st) ? 'white' : 'color';
     if (mode !== S.wheelMode) setWheelMode(mode);
     else renderDots();
-    sceneView.querySelectorAll('.srow').forEach(r => r.classList.toggle('sel', r.dataset.row === lid));
-    sceneView.querySelectorAll('.cdot').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sel === lid)));
+    sceneView.querySelectorAll('.lchip').forEach(b => b.setAttribute('aria-checked', String(b.dataset.sel === lid)));
+    const chip = sceneView.querySelector(`.lchip[data-sel="${CSS.escape(lid)}"]`);
+    const strip = chip && chip.parentElement;
+    if (strip && (chip.offsetLeft < strip.scrollLeft || chip.offsetLeft + chip.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
+      strip.scrollTo({ left: chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2, behavior: reduce.matches ? 'auto' : 'smooth' });
+    }
+    renderCtl();
   }
 
   function setWheelMode(mode) {
@@ -1404,9 +1431,9 @@
       liveLight(tog.dataset.stoggle);
       return;
     }
-    // Tryck på en lamprad (utom reglaget) väljer lampan i hjulet
-    const row = t.closest('[data-row]');
-    if (row && !t.closest('input')) return selectLamp(row.dataset.row);
+    // Tryck på en lampa i raden väljer den i hjulet
+    const chip = t.closest('[data-sel]');
+    if (chip) return selectLamp(chip.dataset.sel);
     if (t.closest('[data-scsave]')) return saveScene();
     const del = t.closest('[data-scdel]');
     if (del) {

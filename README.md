@@ -20,7 +20,7 @@ Gillar du hur det lyser just nu? Öppna rummet och spara läget som en ny scen p
 
 ### Bygg egna scener
 
-I fliken Scener ligger dina scener överst. Under dem finns ett stort färghjul där hemmets lampor ligger som numrerade prickar, precis som i Hue-appen. Dra en lampa dit du vill ha den, eller växla till Vitt för toner från kallt till varmt. Längst ner står alla lampor rum för rum, med ljusstyrka och av eller på. Tryck på en lampa i listan för att välja den i hjulet. Det du ändrar syns direkt på lamporna, och Ny scen utgår från hur det lyser just nu.
+I fliken Scener ligger dina scener överst. Under dem finns ett stort färghjul där hemmets lampor ligger som numrerade prickar, precis som i Hue-appen. Dra en lampa dit du vill ha den, eller växla till Vitt för toner från kallt till varmt. Under hjulet ligger hemmets lampor i en rad. Tryck på en lampa för att välja den i hjulet och ställa in ljusstyrka och av eller på. Det du ändrar syns direkt på lamporna, och Ny scen utgår från hur det lyser just nu.
 
 En scen gäller hela hemmet. På ett kort kan du ändå använda den för ett enskilt rum, och då ändras bara det rummets lampor.
 
