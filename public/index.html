@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#140f12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HueDeck">
+<title>HueDeck</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="title">HueDeck</h1>
+    <button id="done" hidden>Klar</button>
+  </header>
+  <main id="main">
+    <div id="cards" aria-label="Kort"></div>
+  </main>
+  <nav id="dock" aria-label="Rum" hidden>
+    <div id="faders"></div>
+  </nav>
+</div>
+<div id="sheet" hidden></div>
+<div id="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script src="/icons.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

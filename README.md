@@ -2,7 +2,7 @@
 
 **Ljuset hemma, ett tryck bort.**
 
-HueDeck är en snabb webbapp för Philips Hue som körs på din egen dator eller Raspberry Pi. Den pratar direkt med Hue-bryggan i ditt nätverk, så det behövs inga konton och inget moln. Allt ligger i en fil utan beroenden.
+HueDeck är en snabb webbapp för Philips Hue som körs på din egen dator eller Raspberry Pi. Den pratar direkt med Hue-bryggan i ditt nätverk, så det behövs inga konton och inget moln, och inga paket att installera.
 
 <p align="center">
   <img src="docs/hem.png" width="260" alt="Startsidan med kort för scener och fadrar för varje rum">
@@ -18,18 +18,20 @@ Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och lj
 
 ### Ordna som på hemskärmen
 
-Håll inne ett kort för en meny där du kan redigera det, ta bort det eller göra det till en genväg. Håll inne och dra så börjar korten vicka, precis som apparna på iPhone, och du flyttar dem dit du vill.
+Håll inne ett kort för en meny där du kan redigera det, ta bort det eller göra det till en genväg. Håll inne och dra så börjar korten vicka, precis som apparna på iPhone, och du flyttar dem dit du vill. Varje kort får en ikon efter namnet, till exempel en måne för Sova, eller så väljer du en själv.
 
 ### Alla rum längst ner
 
-Varje rum har en fader. Dra uppåt och nedåt för ljusstyrkan, tryck för att tända eller släcka, och scrolla i sidled när du har många rum. Tryck på rummets namn för dess scener och lampor.
+Varje rum har en fader med en ikon efter rummets typ i Hue-appen: soffa för vardagsrum, gryta för kök och så vidare. Dra uppåt och nedåt för ljusstyrkan, tryck för att tända eller släcka, och scrolla i sidled när du har många rum. Tryck på rummets namn för dess scener och lampor.
+
+Håll inne ett rum för samma sorts meny som korten har: gör rummet till en genväg som tänder och släcker, eller ordna om rummen.
 
 <p align="center">
   <img src="docs/redigera.png" width="260" alt="Redigera ett kort med namn, rum, ljusstyrka och färg">
   &nbsp;
   <img src="docs/rum.png" width="260" alt="Ett rum med scener och enskilda lampor">
   &nbsp;
-  <img src="docs/genvag.png" width="260" alt="Lägg till ett kort som genväg på iPhone">
+  <img src="docs/rum-meny.png" width="260" alt="Menyn för ett rum, med genväg och omordning">
 </p>
 
 ### Från låsskärmen, utan att öppna appen
@@ -41,6 +43,16 @@ Gör vilket kort som helst till en genväg på iPhone. Lägg den i Kontrollcente
 Lägg sidan på hemskärmen i Safari (Dela > Lägg till på hemskärmen), så öppnas den i helskärm som en egen app.
 
 *Skärmbilderna är tagna mot en testbrygga med exempeldata.*
+
+## Filer
+
+| Fil | Innehåll |
+| --- | --- |
+| `hue.js` | Servern: pratar med bryggan, sparar kort och serverar webbappen |
+| `public/index.html`, `public/style.css`, `public/app.js` | Webbappen |
+| `public/icons.js` | Ikonerna, från [Lucide](https://lucide.dev) (ISC-licens) |
+
+Allt är vanlig JavaScript utan byggsteg, så det är bara att ändra och ladda om.
 
 ## Krav
 
@@ -79,6 +91,7 @@ Varje kort och scen kan köras med ett vanligt GET-anrop, vilket gör det enkelt
 | Adress | Vad den gör |
 | --- | --- |
 | `/kort/<id>` | Kör ett kort |
+| `/rum/<id>` | Tänder rummet om det är släckt, annars släcks det |
 | `/scener` | Listar alla scener på bryggan, rum för rum |
 | `/scen/sova` | Aktiverar scenen som heter Sova (stora och små bokstäver spelar ingen roll) |
 | `/scen/sova?rum=Barnrummet` | Väljer rum om flera scener har samma namn |
@@ -125,6 +138,7 @@ Webbsidan använder de här endpointsen, som också går att anropa direkt:
 | `POST` | `/api/pair` | Kopplar bryggan (tryck på knappen först) |
 | `GET` | `/api/state` | Rum, lampor, scener och kort |
 | `PUT` | `/api/cards` | Sparar alla kort i ordning, `{"cards":[...]}` |
+| `PUT` | `/api/rooms` | Sparar rummens ordning, `{"order":["1","3"]}` |
 | `POST` | `/api/cards/:id/run` | Kör ett sparat kort |
 | `POST` | `/api/run` | Testkör ett kort som inte är sparat, `{"card":{...}}` |
 | `PUT` | `/api/groups/:id` | Ändrar ett rum, till exempel `{"on":true,"bri":150}` eller `{"scene":"<id>"}` |
