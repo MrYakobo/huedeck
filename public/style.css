@@ -115,3 +115,5 @@ input[type=range] { display: block; width: 100%; height: 32px; margin-top: 4px; 
 .fader.na .pv { font-size: 12px; }
 .warnbox { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; padding: 12px 14px; border-radius: 14px; background: #3a2a1c; color: #ffd7a8; font-size: 14px; line-height: 1.4; }
 .warnbox svg { width: 20px; height: 20px; flex: none; color: #ffb35c; margin-top: 1px; }
+.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 4px; font-size: 15px; }
+.chk input { width: 20px; height: 20px; accent-color: var(--accent); }

@@ -375,6 +375,37 @@ const server = http.createServer(async (req, res) => {
       return send(200, { cards: data.cards });
     }
 
+    // Spara lamporna i ett rum som de är just nu, som en ny scen på bryggan
+    if (req.method === 'POST' && p === '/api/scenes') {
+      const body = await readBody(req);
+      const group = String(body.group || '');
+      const name = String(body.name || '').trim().slice(0, 32) || 'Min scen';
+      const [groups, lights] = await Promise.all([bridge('GET', `${base()}/groups`), bridge('GET', `${base()}/lights`)]);
+      if (group !== '0' && !groups[group]) return send(404, { error: 'Rummet finns inte' });
+      const ids = (group === '0' ? Object.keys(lights) : groups[group].lights)
+        .filter(id => lights[id] && lights[id].state.reachable !== false);
+      if (!ids.length) return send(400, { error: 'Inga lampor här nås just nu' });
+      const lightstates = {};
+      for (const id of ids) {
+        const st = lights[id].state;
+        const ls = { on: Boolean(st.on) };
+        if (st.on) {
+          ls.bri = st.bri;
+          if (st.colormode === 'xy' && st.xy) ls.xy = st.xy;
+          else if (st.colormode === 'hs' && st.hue != null) Object.assign(ls, { hue: st.hue, sat: st.sat });
+          else if (st.ct) ls.ct = st.ct;
+        }
+        lightstates[id] = ls;
+      }
+      const scene = group === '0'
+        ? { name, type: 'LightScene', lights: ids, recycle: false, lightstates }
+        : { name, type: 'GroupScene', group, recycle: false, lightstates };
+      const r = await bridge('POST', `${base()}/scenes`, scene);
+      const err = firstError(r);
+      if (err) return send(502, { error: err.description });
+      return send(200, { id: r[0].success.id, name });
+    }
+
     // Testkör ett kort som inte är sparat än (från redigeraren)
     if (req.method === 'POST' && p === '/api/run') {
       const body = await readBody(req);

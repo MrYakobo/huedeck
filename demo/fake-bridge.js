@@ -82,7 +82,7 @@ module.exports = function createFakeBridge() {
   function recall(sceneId) {
     const sc = scenes[sceneId];
     if (!sc) return false;
-    for (const l of roomLights(sc.group)) lights[l].state = { ...sceneState(sc, l) };
+    for (const l of sc.lights ? Object.keys(sc.lights) : roomLights(sc.group)) lights[l].state = { ...sceneState(sc, l) };
     return true;
   }
 
@@ -111,7 +111,7 @@ module.exports = function createFakeBridge() {
         if (id) {
           const sc = scenes[id];
           if (!sc) return notFound(path);
-          const states = Object.fromEntries(roomLights(sc.group).map(l => {
+          const states = Object.fromEntries((sc.lights ? Object.keys(sc.lights) : roomLights(sc.group)).map(l => {
             const { colormode, ...st } = sceneState(sc, l);
             return [l, st];
           }));
@@ -120,6 +120,18 @@ module.exports = function createFakeBridge() {
         return Object.fromEntries(Object.entries(scenes).map(([sid, s]) => [sid, { name: s.name, type: 'GroupScene', group: s.group, lastupdated: '2026-12-21T12:00:00' }]));
       }
       return notFound(path);
+    }
+
+    if (method === 'POST' && kind === 'scenes' && !id) {
+      const sid = 'n' + (Object.keys(scenes).length + 1);
+      const states = body.lightstates || {};
+      const mode = st => (st.xy ? 'xy' : st.hue != null ? 'hs' : st.ct ? 'ct' : undefined);
+      scenes[sid] = {
+        name: String(body.name || 'Scen'),
+        group: body.type === 'GroupScene' ? String(body.group) : '0',
+        lights: Object.fromEntries(Object.entries(states).map(([l, st]) => [l, { ...st, colormode: mode(st) }])),
+      };
+      return [{ success: { id: sid } }];
     }
 
     if (method === 'PUT' && kind === 'groups' && sub === 'action') {

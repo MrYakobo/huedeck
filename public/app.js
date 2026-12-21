@@ -629,7 +629,20 @@
     if (!body) return closeSheet();
     const keep = sheetEl.querySelector('.panel');
     const scroll = keep ? keep.scrollTop : 0;
+    // Behåll det man skrivit och var markören står när arket ritas om (rummen uppdateras var 4:e sekund)
+    const typed = keep ? [...keep.querySelectorAll('input[id]')].map(el => [el.id, el.type === 'checkbox' ? el.checked : el.value]) : [];
+    const focus = keep && keep.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
+    const caret = focus && focus.selectionStart != null ? [focus.selectionStart, focus.selectionEnd] : null;
     sheetEl.innerHTML = `<div class="scrim" data-close></div><div class="panel${keep ? ' still' : ''}" role="dialog" aria-modal="true"><div class="grab"></div>${body}</div>`;
+    for (const [id, v] of typed) {
+      const el = document.getElementById(id);
+      if (el && el.type === 'checkbox') el.checked = v;
+      else if (el && s.type === 'room') el.value = v;
+    }
+    if (focus) {
+      const el = document.getElementById(focus.id);
+      if (el) { el.focus({ preventScroll: true }); if (caret) el.setSelectionRange(...caret); }
+    }
     sheetEl.querySelector('.panel').scrollTop = scroll;
     sheetEl.hidden = false;
   }
@@ -856,8 +869,13 @@
       ${lights.map(([lid, l]) => {
         const gone = l.state.reachable === false;
         return `<div class="lr${gone ? ' gone' : ''}"><span>${esc(l.name)}${gone ? ' <em>nås ej</em>' : ''}</span>
-          <button class="tg" data-light="${esc(lid)}" aria-pressed="${Boolean(l.state.on)}" aria-label="Tänd eller släck ${esc(l.name)}"></button></div>`;
-      }).join('')}`;
+          <button class="tg" data-light="${esc(lid)}" aria-pressed="${!gone && Boolean(l.state.on)}" aria-label="Tänd eller släck ${esc(l.name)}"${gone ? ' disabled' : ''}></button></div>`;
+      }).join('')}
+      ${info.na ? '' : `
+      <div class="fl">Spara ljuset som det är nu</div>
+      <p class="hint">Ställ in lamporna som du vill ha dem och spara läget som en scen på bryggan. Den syns då också i Hue-appen.</p>
+      <div class="url"><input id="newScene" placeholder="Namn på scenen" maxlength="32" autocomplete="off" aria-label="Namn på scenen"><button class="btn primary" data-save-scene>Spara</button></div>
+      <label class="chk"><input type="checkbox" id="newSceneCard" checked> Lägg också till som kort</label>`}`;
   }
 
   async function roomClick(e) {
@@ -878,6 +896,19 @@
         if (S.data.lights[b.dataset.light]) S.data.lights[b.dataset.light].state.on = next;
         syncFaders();
         await api('PUT', '/api/lights/' + b.dataset.light, { on: next });
+      } else if (e.target.closest('[data-save-scene]')) {
+        const input = document.getElementById('newScene');
+        const name = input.value.trim() || 'Min scen';
+        const r = await api('POST', '/api/scenes', { group: id, name });
+        input.value = '';
+        if (document.getElementById('newSceneCard').checked) {
+          S.cards.push({ id: Math.random().toString(36).slice(2, 10), name: r.name, kind: 'scene', group: id, scene: r.id, bri: 60, swatch: 'varm', icon: '' });
+          renderCards();
+          await saveCards();
+          toast(`Scenen ${r.name} är sparad och finns som kort`);
+        } else {
+          toast(`Scenen ${r.name} är sparad`);
+        }
       } else return;
       setTimeout(() => refresh(false), 400);
     } catch (err) {

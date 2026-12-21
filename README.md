@@ -14,7 +14,9 @@ HueDeck är en snabb webbapp för Philips Hue som körs på din egen dator eller
 
 ### Scener du når direkt
 
-Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och ljuset ändras. Varje kort kan köra en scen från bryggan, tända ett rum i en vald färg och ljusstyrka, eller släcka.
+Startsidan är dina kort: Sova, Middag, Film eller vad du vill. Ett tryck och ljuset ändras. Varje kort kan köra en scen från bryggan, tända ett rum i en vald färg och ljusstyrka, eller släcka. Scenkorten visar scenens färger, och kortet du senast tryckte på lyser så länge ljuset är som kortet ställde in det.
+
+Gillar du hur det lyser just nu? Öppna rummet och spara läget som en ny scen på bryggan, direkt som ett kort.
 
 ### Ordna som på hemskärmen
 
@@ -22,7 +24,7 @@ Håll inne ett kort för en meny där du kan redigera det, ta bort det eller gö
 
 ### Alla rum längst ner
 
-Varje rum har en fader med en ikon efter rummets typ i Hue-appen: soffa för vardagsrum, gryta för kök och så vidare. Dra uppåt och nedåt för ljusstyrkan, tryck för att tända eller släcka, och scrolla i sidled när du har många rum. Tryck på rummets namn för dess scener och lampor.
+Varje rum och zon har en fader med en ikon efter rummets typ i Hue-appen: soffa för vardagsrum, gryta för kök och så vidare. Nivån räknas från lamporna, så zoner som överlappar följer varandra: släcker du hela hemmet går alla zoner till noll. Lampor som inte nås syns direkt under rummets namn. Dra uppåt och nedåt för ljusstyrkan, tryck för att tända eller släcka, och scrolla i sidled när du har många rum. Tryck på rummets namn för dess scener och lampor.
 
 Håll inne ett rum för samma sorts meny som korten har: gör rummet till en genväg som tänder och släcker, eller ordna om rummen.
 
@@ -150,7 +152,8 @@ Webbsidan använder de här endpointsen, som också går att anropa direkt:
 | --- | --- | --- |
 | `GET` | `/api/status` | Om bryggan är kopplad |
 | `POST` | `/api/pair` | Kopplar bryggan (tryck på knappen först) |
-| `GET` | `/api/state` | Rum, lampor, scener och kort |
+| `GET` | `/api/state` | Rum, lampor, scener, kort, aktiva kort och färger |
+| `POST` | `/api/scenes` | Sparar rummets nuvarande ljus som en ny scen, `{"group":"1","name":"Min kväll"}` |
 | `PUT` | `/api/cards` | Sparar alla kort i ordning, `{"cards":[...]}` |
 | `PUT` | `/api/rooms` | Sparar rummens ordning, `{"order":["1","3"]}` |
 | `POST` | `/api/cards/:id/run` | Kör ett sparat kort |
