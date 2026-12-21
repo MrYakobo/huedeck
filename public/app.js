@@ -537,13 +537,14 @@
   // ----- Kontextmeny -----
 
   const MENUS = {
+    scene: [['rename', 'Byt namn', 'pencil'], ['delete', 'Ta bort', 'trash-2', 'danger']],
     card: [['shortcut', 'Lägg till som genväg', 'zap'], ['edit', 'Redigera kort', 'pencil'], ['reorder', 'Ordna om kort', 'move'], ['delete', 'Ta bort', 'trash-2', 'danger']],
     room: [['shortcut', 'Lägg till som genväg', 'zap'], ['open', 'Scener och lampor', 'sliders-horizontal'], ['reorder', 'Ordna om rum', 'move']],
   };
 
   function openMenu(kind, id) {
     if (S.menu && S.menu.id === id && S.menu.kind === kind) return;
-    const el = kind === 'card' ? cardEl(id) : roomEl(id);
+    const el = kind === 'card' ? cardEl(id) : kind === 'room' ? roomEl(id) : sceneView.querySelector(`.spill[data-own="${CSS.escape(id)}"]`);
     if (!el) return;
     const r = el.getBoundingClientRect();
     S.menu = { kind, id, at: Date.now() };
@@ -586,7 +587,15 @@
     else if (a === 'edit') openEditor(id);
     else if (a === 'open') openSheet({ type: 'room', id });
     else if (a === 'reorder') (kind === 'card' ? setEdit : setEditRooms)(true);
+    else if (a === 'delete' && kind === 'scene') deleteScene(id);
     else if (a === 'delete') deleteCard(id);
+    else if (a === 'rename') {
+      (async () => {
+        if (!S.draft || S.draft.id !== id) await selectScene(id);
+        const input = document.getElementById('scName');
+        if (input) { input.focus(); input.select(); }
+      })();
+    }
   });
 
   // ----- Ark (nerifrån) -----
@@ -1069,6 +1078,7 @@
 
   function setTab(tab) {
     if (S.tab === tab) return;
+    if (S.tab === 'scenes') flushSave();
     S.tab = tab;
     setEdit(false);
     setEditRooms(false);
@@ -1151,22 +1161,31 @@
     } catch (e) {
       return fail(e);
     }
-    if (S.draft && (!S.draft.id || S.own.some(x => x.id === S.draft.id))) return renderSceneView();
+    if (S.draft && S.own.some(x => x.id === S.draft.id)) return renderSceneView();
     if (S.own.length) selectScene(S.own[0].id, false);
-    else newScene();
+    else { S.draft = null; renderSceneView(); }
   }
 
+  // Plus: en ny scen som heter "Ny scen", utifrån hur det lyser just nu. Sparas direkt.
   async function newScene() {
     try {
+      await flushSave();
       const snap = await api('GET', '/api/hscenes/snapshot');
-      S.draft = { id: '', name: '', lights: snap.lights };
+      const r = await api('PUT', '/api/hscenes', { name: 'Ny scen', lights: snap.lights });
+      S.own = r.scenes || [];
+      S.library = null;
+      S.draft = JSON.parse(JSON.stringify(r.scene));
       afterLoad();
+      const input = document.getElementById('scName');
+      if (input) { input.focus(); input.select(); }
+      refresh(false);
     } catch (e) {
       fail(e);
     }
   }
 
-  function selectScene(id, preview = true) {
+  async function selectScene(id, preview = true) {
+    await flushSave();
     const sc = S.own.find(x => x.id === id);
     if (!sc) return;
     S.draft = JSON.parse(JSON.stringify(sc));
@@ -1187,43 +1206,110 @@
     renderSceneView();
   }
 
+  // Ändringar sparas av sig själva en stund efter att man slutat ändra
+  let saveTimer = null;
+  function scheduleSave() {
+    S.dirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveScene, 800);
+  }
+  async function flushSave() {
+    clearTimeout(saveTimer);
+    if (S.dirty) await saveScene();
+  }
+  async function saveScene() {
+    const d = S.draft;
+    if (!d || !d.id) return;
+    S.dirty = false;
+    try {
+      const r = await api('PUT', '/api/hscenes', { id: d.id, name: d.name.trim() || 'Ny scen', lights: d.lights });
+      S.own = r.scenes || [];
+      S.library = null;
+      updatePill(d.id);
+    } catch (e) {
+      S.dirty = true;
+      fail(e);
+    }
+  }
+
+  const pillWidth = name => `${Math.max(4, Math.min(18, (name || '').length + 1))}ch`;
+
+  function pillHtml(sc, selected) {
+    const colors = ownColors(sc);
+    const dots = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
+    if (selected) {
+      return `<div class="spill sel" role="radio" aria-checked="true" data-own="${esc(sc.id)}"><span class="sw4">${dots}</span><input id="scName" value="${esc(sc.name)}" maxlength="32" autocomplete="off" enterkeyhint="done" aria-label="Scenens namn" style="width:${pillWidth(sc.name)}"></div>`;
+    }
+    return `<button role="radio" class="spill" data-own="${esc(sc.id)}" aria-checked="false"><span class="sw4">${dots}</span>${esc(sc.name)}</button>`;
+  }
+
+  // Uppdatera färgprickarna i scenens piller efter en sparning, utan att röra namnfältet
+  function updatePill(id) {
+    const sc = S.own.find(x => x.id === id);
+    const pill = sceneView.querySelector(`.spill[data-own="${CSS.escape(id)}"] .sw4`);
+    if (!sc || !pill) return;
+    const colors = ownColors(sc);
+    pill.innerHTML = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
+  }
+
+  async function deleteScene(id) {
+    const sc = S.own.find(x => x.id === id);
+    if (!sc) return;
+    try {
+      if (S.draft && S.draft.id === id) { clearTimeout(saveTimer); S.dirty = false; }
+      S.own = (await api('DELETE', '/api/hscenes/' + id)).scenes || [];
+      S.library = null;
+      if (S.draft && S.draft.id === id) {
+        if (S.own.length) await selectScene(S.own[0].id, false);
+        else { S.draft = null; renderSceneView(); }
+      } else renderSceneView();
+      refresh(false);
+      toast(`${sc.name} togs bort`, 'Ångra', async () => {
+        try {
+          const r = await api('PUT', '/api/hscenes', sc);
+          S.own = r.scenes || [];
+          S.library = null;
+          await selectScene(sc.id, false);
+          refresh(false);
+        } catch (e) {
+          fail(e);
+        }
+      });
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   function renderSceneView() {
     const d = S.draft;
-    if (!d) return;
-    const pills = S.own.map(sc => {
-      const colors = ownColors(sc);
-      const dots = (colors.length ? colors : ['#3a2d31']).map(c => `<i style="background:${c}"></i>`).join('');
-      return `<button role="radio" class="spill" data-own="${esc(sc.id)}" aria-checked="${sc.id === d.id}"><span class="sw4">${dots}</span>${esc(sc.name)}</button>`;
-    }).join('');
+    const pills = S.own.map(sc => pillHtml(sc, d && sc.id === d.id)).join('');
+    const strip = `
+      <div class="strip scenes" role="radiogroup" aria-label="Dina scener">
+        ${pills}
+        <button class="spill add" data-new aria-label="Ny scen">${icon('plus', '')}</button>
+      </div>`;
+    if (!d) {
+      sceneView.innerHTML = strip + '<div class="sempty"><p>Du har inga egna scener än.</p><p class="hint">Tryck på plus för att göra en scen utifrån hur det lyser just nu.</p></div>';
+      return;
+    }
     const roomOf = lampRooms();
     const chips = lampOrder().map((lid, i) => lampChip(lid, i + 1, roomOf[lid])).join('');
-
     sceneView.innerHTML = `
-      <div class="strip scenes" role="radiogroup" aria-label="Dina scener">
-        <button role="radio" class="spill add" data-new aria-checked="${!d.id}">${icon('plus', '')}Ny scen</button>
-        ${pills}
-      </div>
-      <div class="scrow">
-        <input id="scName" value="${esc(d.name)}" maxlength="32" placeholder="Namnge scenen" autocomplete="off" aria-label="Scenens namn">
-        <div class="seg" role="radiogroup" aria-label="Färg eller vitt">
+      ${strip}
+      <div class="wheelwrap">
+        <div class="modesw" role="radiogroup" aria-label="Färg eller vitt">
           <button role="radio" data-mode="color" aria-checked="${S.wheelMode === 'color'}">Färg</button>
           <button role="radio" data-mode="white" aria-checked="${S.wheelMode === 'white'}">Vitt</button>
         </div>
-      </div>
-      <div class="wheelwrap">
         <div class="wheel ${S.wheelMode}" id="wheel" aria-label="${S.wheelMode === 'color' ? 'Färghjul' : 'Vita toner, kallt överst och varmt nederst'}. Välj en lampa och dra den, eller tryck där den ska vara."></div>
       </div>
       <div class="strip lamps" role="radiogroup" aria-label="Lampor">${chips}</div>
-      <div class="lampctl" id="lampctl"></div>
-      <div class="seactions">
-        <button class="btn primary" data-scsave>${d.id ? 'Spara ändringar' : 'Spara scen'}</button>
-        ${d.id ? '<button class="btn danger" data-scdel>Ta bort</button>' : ''}
-      </div>`;
+      <div class="lampctl" id="lampctl"></div>`;
     renderDots();
     renderCtl();
-    for (const strip of sceneView.querySelectorAll('.strip')) {
-      const sel = strip.querySelector('[aria-checked=true]');
-      if (sel) strip.scrollLeft = sel.offsetLeft - (strip.clientWidth - sel.offsetWidth) / 2;
+    for (const st of sceneView.querySelectorAll('.strip')) {
+      const sel = st.querySelector('[aria-checked=true]');
+      if (sel) st.scrollLeft = sel.offsetLeft - (st.clientWidth - sel.offsetWidth) / 2;
     }
   }
 
@@ -1368,7 +1454,7 @@
       S.whiteX[wdrag.lid] = px;
     }
     st.on = true;
-    S.dirty = true;
+    scheduleSave();
     renderDots();
     updateRow(wdrag.lid);
     liveLight(wdrag.lid);
@@ -1403,30 +1489,43 @@
 
   sceneView.addEventListener('input', e => {
     const t = e.target;
-    if (t.id === 'scName') { S.draft.name = t.value; S.dirty = true; return; }
+    if (t.id === 'scName') {
+      S.draft.name = t.value;
+      t.style.width = pillWidth(t.value);
+      scheduleSave();
+      return;
+    }
     if (t.dataset.sbri) {
       const st = S.draft.lights[t.dataset.sbri];
       st.bri = toBri(Number(t.value));
       st.on = true;
-      S.dirty = true;
+      scheduleSave();
       updateRow(t.dataset.sbri);
       renderDots();
       liveLight(t.dataset.sbri);
     }
   });
 
+  sceneView.addEventListener('keydown', e => {
+    if (e.target.id === 'scName' && e.key === 'Enter') e.target.blur();
+  });
+
   sceneView.addEventListener('click', async e => {
     const t = e.target;
     if (t.closest('[data-new]')) return newScene();
     const own = t.closest('[data-own]');
-    if (own) return selectScene(own.dataset.own);
+    if (own) {
+      if (scenePress && scenePress.fired) { scenePress = null; return; }
+      if (S.draft && own.dataset.own === S.draft.id) return document.getElementById('scName').focus();
+      return selectScene(own.dataset.own);
+    }
     const mode = t.closest('[data-mode]');
     if (mode) return setWheelMode(mode.dataset.mode);
     const tog = t.closest('[data-stoggle]');
     if (tog) {
       const st = S.draft.lights[tog.dataset.stoggle];
       st.on = !st.on;
-      S.dirty = true;
+      scheduleSave();
       updateRow(tog.dataset.stoggle);
       renderDots();
       liveLight(tog.dataset.stoggle);
@@ -1438,28 +1537,41 @@
       if (lampPress && lampPress.fired) { lampPress = null; return; }
       return selectLamp(chip.dataset.sel);
     }
-    if (t.closest('[data-scsave]')) return saveScene();
-    const del = t.closest('[data-scdel]');
-    if (del) {
-      // Två tryck för att ta bort, så att det inte händer av misstag
-      if (!del.dataset.armed) {
-        del.dataset.armed = '1';
-        del.textContent = 'Tryck igen för att ta bort';
-        setTimeout(() => { if (del.isConnected) { delete del.dataset.armed; del.textContent = 'Ta bort'; } }, 3000);
-        return;
-      }
-      try {
-        const name = S.draft.name;
-        S.own = (await api('DELETE', '/api/hscenes/' + S.draft.id)).scenes || [];
-        S.library = null;
-        toast(`${name} togs bort`);
-        if (S.own.length) selectScene(S.own[0].id, false);
-        else newScene();
-        refresh(false);
-      } catch (err) {
-        fail(err);
-      }
+  });
+
+  // Långtryck på en scen: meny med Byt namn och Ta bort
+  let scenePress = null;
+  sceneView.addEventListener('pointerdown', e => {
+    const pill = e.target.closest('.spill[data-own]');
+    if (!pill || e.button > 0 || e.target.closest('input')) return;
+    const p = { id: pill.dataset.own, x: e.clientX, y: e.clientY, pid: e.pointerId, fired: false };
+    p.timer = setTimeout(() => {
+      p.fired = true;
+      if (navigator.vibrate) navigator.vibrate(10);
+      openMenu('scene', p.id);
+    }, 450);
+    scenePress = p;
+  });
+  sceneView.addEventListener('pointermove', e => {
+    if (scenePress && e.pointerId === scenePress.pid && !scenePress.fired
+      && Math.hypot(e.clientX - scenePress.x, e.clientY - scenePress.y) > 8) {
+      clearTimeout(scenePress.timer);
+      scenePress = null;
     }
+  });
+  const endScenePress = e => {
+    if (scenePress && e.pointerId === scenePress.pid) {
+      clearTimeout(scenePress.timer);
+      if (!scenePress.fired) scenePress = null;
+    }
+  };
+  sceneView.addEventListener('pointerup', endScenePress);
+  sceneView.addEventListener('pointercancel', endScenePress);
+  sceneView.addEventListener('contextmenu', e => {
+    const pill = e.target.closest('.spill[data-own]');
+    if (!pill || e.target.closest('input')) return;
+    e.preventDefault();
+    openMenu('scene', pill.dataset.own);
   });
 
   // Långtryck på en lampa: byt namn och rum
@@ -1541,23 +1653,6 @@
       toast(`${name} är sparad`);
     } catch (err) {
       fail(err);
-    }
-  }
-
-  async function saveScene() {
-    const d = S.draft;
-    const name = d.name.trim() || 'Ny scen';
-    try {
-      const r = await api('PUT', '/api/hscenes', { id: d.id || undefined, name, lights: d.lights });
-      S.own = r.scenes || [];
-      S.draft = JSON.parse(JSON.stringify(r.scene));
-      S.dirty = false;
-      S.library = null;
-      renderSceneView();
-      toast(`${name} är sparad`);
-      refresh(false);
-    } catch (e) {
-      fail(e);
     }
   }
 

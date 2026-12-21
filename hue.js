@@ -386,7 +386,6 @@ const server = http.createServer(async (req, res) => {
     let hs = p.match(/^\/api\/hscenes\/([a-z0-9]{1,16})$/);
     if (req.method === 'DELETE' && hs) {
       data.scenes = (data.scenes || []).filter(x => x.id !== hs[1]);
-      data.cards = (data.cards || []).map(c => (c.scene === 'h:' + hs[1] ? { ...c, scene: '' } : c));
       nameCards(await bridge('GET', `${base()}/groups`));
       saveData();
       return send(200, { scenes: data.scenes });

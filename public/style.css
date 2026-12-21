@@ -189,3 +189,17 @@ input[type=range] { display: block; width: 100%; height: 32px; margin-top: 4px; 
 .lchip .lt { display: flex; flex-direction: column; min-width: 0; max-width: 110px; }
 .lchip .ln { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lchip .lroom { font-size: 11px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Scen-pillret som är valt har namnfältet i sig. Plus längst till höger. */
+.spill.sel { padding-right: 10px; }
+.spill.sel input { height: 30px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; outline: none; min-width: 4ch; max-width: 18ch; }
+.spill.sel:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.spill.add { width: 38px; padding: 0; justify-content: center; }
+.spill.add svg { width: 20px; height: 20px; }
+/* Färg/Vitt i hörnet av hjulets yta, så att den inte tar egen höjd */
+.wheelwrap { position: relative; }
+.modesw { position: absolute; left: 0; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 3px; padding: 3px; border-radius: 12px; background: #1f171b; border: 1px solid var(--line); }
+.modesw button { width: 52px; height: 30px; border: 0; border-radius: 9px; background: none; color: var(--sub); font-size: 13px; font-weight: 600; }
+.modesw [aria-checked=true] { background: var(--line); color: var(--ink); }
+.sempty { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 6px; }
+.sempty p { margin: 0; }
