@@ -342,6 +342,33 @@ const server = http.createServer(async (req, res) => {
       return text(200, `${g.name} ${on ? 'tänt' : 'släckt'}`);
     }
 
+    // Byt namn på en lampa och flytta den till ett annat rum. En lampa kan bara ligga i ett rum.
+    let lm = p.match(/^\/api\/lamps\/(\d{1,4})$/);
+    if (req.method === 'PUT' && lm) {
+      const id = lm[1];
+      const body = await readBody(req);
+      const [groups, lights] = await Promise.all([bridge('GET', `${base()}/groups`), bridge('GET', `${base()}/lights`)]);
+      if (!lights[id]) return send(404, { error: 'Lampan finns inte' });
+      const check = r => { const err = firstError(r); if (err) throw new Error(err.description); };
+
+      const name = typeof body.name === 'string' ? body.name.trim().slice(0, 32) : '';
+      if (name && name !== lights[id].name) check(await bridge('PUT', `${base()}/lights/${id}`, { name }));
+
+      const room = String(body.room || '');
+      if (room) {
+        if (!groups[room] || groups[room].type !== 'Room') return send(400, { error: 'Rummet finns inte' });
+        if (!groups[room].lights.includes(id)) {
+          for (const [gid, g] of Object.entries(groups)) {
+            if (g.type === 'Room' && g.lights.includes(id)) {
+              check(await bridge('PUT', `${base()}/groups/${gid}`, { lights: g.lights.filter(l => l !== id) }));
+            }
+          }
+          check(await bridge('PUT', `${base()}/groups/${room}`, { lights: [...groups[room].lights, id] }));
+        }
+      }
+      return send(200, { ok: true });
+    }
+
     // Egna scener (Scener-fliken)
     if (req.method === 'GET' && p === '/api/hscenes/snapshot') {
       return send(200, { lights: snapshot(await bridge('GET', `${base()}/lights`)) });

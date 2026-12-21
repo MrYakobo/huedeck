@@ -609,6 +609,7 @@
     if (s.type === 'card') body = editorHtml(s.draft);
     else if (s.type === 'shortcut') body = shortcutHtml(s.kind, s.id);
     else if (s.type === 'room') body = roomHtml(s.id);
+    else if (s.type === 'lamp') body = lampHtml(s);
     if (!body) return closeSheet();
     const keep = sheetEl.querySelector('.panel');
     const scroll = keep ? keep.scrollTop : 0;
@@ -637,6 +638,7 @@
     if (s.type === 'card') editorClick(e);
     else if (s.type === 'shortcut') shortcutClick(e);
     else if (s.type === 'room') roomClick(e);
+    else if (s.type === 'lamp') lampClick(e);
   });
 
   document.addEventListener('keydown', e => {
@@ -1431,9 +1433,12 @@
       liveLight(tog.dataset.stoggle);
       return;
     }
-    // Tryck på en lampa i raden väljer den i hjulet
+    // Tryck på en lampa i raden väljer den i hjulet (efter ett långtryck öppnas arket istället)
     const chip = t.closest('[data-sel]');
-    if (chip) return selectLamp(chip.dataset.sel);
+    if (chip) {
+      if (lampPress && lampPress.fired) { lampPress = null; return; }
+      return selectLamp(chip.dataset.sel);
+    }
     if (t.closest('[data-scsave]')) return saveScene();
     const del = t.closest('[data-scdel]');
     if (del) {
@@ -1457,6 +1462,88 @@
       }
     }
   });
+
+  // Långtryck på en lampa: byt namn och rum
+  let lampPress = null;
+  sceneView.addEventListener('pointerdown', e => {
+    const chip = e.target.closest('.lchip');
+    if (!chip || e.button > 0) return;
+    const p = { id: chip.dataset.sel, x: e.clientX, y: e.clientY, pid: e.pointerId, fired: false };
+    p.timer = setTimeout(() => {
+      p.fired = true;
+      if (navigator.vibrate) navigator.vibrate(10);
+      openLampSheet(p.id);
+    }, 450);
+    lampPress = p;
+  });
+  sceneView.addEventListener('pointermove', e => {
+    if (lampPress && e.pointerId === lampPress.pid && !lampPress.fired
+      && Math.hypot(e.clientX - lampPress.x, e.clientY - lampPress.y) > 8) {
+      clearTimeout(lampPress.timer);
+      lampPress = null;
+    }
+  });
+  const endLampPress = e => {
+    if (lampPress && e.pointerId === lampPress.pid) {
+      clearTimeout(lampPress.timer);
+      if (!lampPress.fired) lampPress = null;
+    }
+  };
+  sceneView.addEventListener('pointerup', endLampPress);
+  sceneView.addEventListener('pointercancel', endLampPress);
+  sceneView.addEventListener('contextmenu', e => {
+    const chip = e.target.closest('.lchip');
+    if (!chip) return;
+    e.preventDefault();
+    openLampSheet(chip.dataset.sel);
+  });
+
+  function lampRoom(lid) {
+    const hit = Object.entries(groups()).find(([, g]) => g.type === 'Room' && g.lights.includes(lid));
+    return hit ? hit[0] : '';
+  }
+
+  function openLampSheet(lid) {
+    if (!S.data.lights[lid]) return;
+    openSheet({ type: 'lamp', id: lid, name: S.data.lights[lid].name, room: lampRoom(lid) });
+  }
+
+  function lampHtml(s) {
+    const roomList = rooms().filter(([, g]) => g.type === 'Room');
+    return `
+      <div class="hint">Lampa</div>
+      <h2>${esc(S.data.lights[s.id].name)}</h2>
+      <label class="fl">Namn<input id="lpName" value="${esc(s.name)}" maxlength="32" autocomplete="off"></label>
+      <div class="fl">Rum</div>
+      <div class="opts" role="radiogroup" aria-label="Rum">
+        ${roomList.map(([id, g]) => `<button role="radio" data-lproom="${esc(id)}" aria-checked="${id === s.room}">${icon(roomIcon(id), '')}<span>${esc(g.name)}</span></button>`).join('')}
+      </div>
+      <div class="row actions"><button class="btn primary" data-lpsave>Spara</button></div>`;
+  }
+
+  async function lampClick(e) {
+    const s = S.sheet;
+    const nameInput = document.getElementById('lpName');
+    if (nameInput) s.name = nameInput.value;
+    const r = e.target.closest('[data-lproom]');
+    if (r) {
+      s.room = r.dataset.lproom;
+      sheetEl.querySelectorAll('[data-lproom]').forEach(b => b.setAttribute('aria-checked', String(b === r)));
+      return;
+    }
+    if (!e.target.closest('[data-lpsave]')) return;
+    const name = s.name.trim();
+    if (!name) return toast('Lampan behöver ett namn');
+    try {
+      await api('PUT', '/api/lamps/' + s.id, { name, room: s.room });
+      closeSheet();
+      await refresh(false);
+      if (S.tab === 'scenes') renderSceneView();
+      toast(`${name} är sparad`);
+    } catch (err) {
+      fail(err);
+    }
+  }
 
   async function saveScene() {
     const d = S.draft;

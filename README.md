@@ -20,7 +20,7 @@ Gillar du hur det lyser just nu? Öppna rummet och spara läget som en ny scen p
 
 ### Bygg egna scener
 
-I fliken Scener ligger dina scener överst. Under dem finns ett stort färghjul där hemmets lampor ligger som numrerade prickar, precis som i Hue-appen. Dra en lampa dit du vill ha den, eller växla till Vitt för toner från kallt till varmt. Under hjulet ligger hemmets lampor i en rad. Tryck på en lampa för att välja den i hjulet och ställa in ljusstyrka och av eller på. Det du ändrar syns direkt på lamporna, och Ny scen utgår från hur det lyser just nu.
+I fliken Scener ligger dina scener överst. Under dem finns ett stort färghjul där hemmets lampor ligger som numrerade prickar, precis som i Hue-appen. Dra en lampa dit du vill ha den, eller växla till Vitt för toner från kallt till varmt. Under hjulet ligger hemmets lampor i en rad. Tryck på en lampa för att välja den i hjulet och ställa in ljusstyrka och av eller på. Håll inne en lampa för att byta namn på den eller flytta den till ett annat rum. Det du ändrar syns direkt på lamporna, och Ny scen utgår från hur det lyser just nu.
 
 En scen gäller hela hemmet. På ett kort kan du ändå använda den för ett enskilt rum, och då ändras bara det rummets lampor.
 
@@ -168,6 +168,7 @@ Webbsidan använder de här endpointsen, som också går att anropa direkt:
 | `GET` | `/api/state` | Rum, lampor, scener, kort, aktiva kort och färger |
 | `POST` | `/api/scenes` | Sparar rummets nuvarande ljus som en ny scen, `{"group":"1","name":"Min kväll"}` |
 | `GET` | `/api/library` | Alla scener att välja bland: egna, färdiga och bryggans |
+| `PUT` | `/api/lamps/:id` | Byter namn på en lampa och flyttar den till ett annat rum, `{"name":"Bokhyllan","room":"2"}` |
 | `GET` | `/api/hscenes` | Dina egna scener |
 | `GET` | `/api/hscenes/snapshot` | Hur alla lampor lyser just nu, som en scen |
 | `PUT` | `/api/hscenes` | Sparar en egen scen, `{"name":"Kväll","lights":{"1":{"on":true,"bri":180,"hex":"#ff9a76"}}}` |

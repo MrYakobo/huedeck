@@ -135,6 +135,27 @@ module.exports = function createFakeBridge() {
       return [{ success: { id: sid } }];
     }
 
+    // Byt namn på en lampa
+    if (method === 'PUT' && kind === 'lights' && id && !sub) {
+      if (!lights[id]) return notFound(path);
+      if (body.name) lights[id].name = String(body.name).slice(0, 32);
+      return ok;
+    }
+
+    // Ändra vilka lampor som ligger i ett rum eller en zon
+    if (method === 'PUT' && kind === 'groups' && id && !sub && Array.isArray(body.lights)) {
+      const g = rooms[id];
+      if (!g) return notFound(path);
+      if (g.zone) g.lights = body.lights.map(String);
+      else {
+        for (const l of Object.keys(lights)) {
+          if (String(lights[l].room) === id && !body.lights.includes(l)) lights[l].room = null;
+        }
+        for (const l of body.lights) if (lights[l]) lights[l].room = Number(id);
+      }
+      return ok;
+    }
+
     if (method === 'PUT' && kind === 'groups' && sub === 'action') {
       if (body.scene) return recall(body.scene) ? ok : notFound(body.scene);
       const ids = id === '0' ? Object.keys(lights) : rooms[id] ? roomLights(id) : null;
